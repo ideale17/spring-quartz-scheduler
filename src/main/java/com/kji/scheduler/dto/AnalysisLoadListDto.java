@@ -21,5 +21,6 @@ public class AnalysisLoadListDto {
 	private String dataFormat;
 	private LocalDateTime createdAt;
 	private String analysisLoadStatus;
+	private Boolean isAutoLoad;
 	
 }

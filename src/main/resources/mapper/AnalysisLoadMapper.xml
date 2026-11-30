@@ -140,7 +140,13 @@
                V.VERSION_NO,
                V.DATA_FORMAT,
                R.CREATED_AT,
-               L.STATUS AS ANALYSIS_LOAD_STATUS
+               L.STATUS AS ANALYSIS_LOAD_STATUS,
+               CASE
+                   WHEN T.ANALYSIS_MODEL_VERSION_ID = #{analysisModelVersionId}
+                    AND T.AUTO_LOAD_STATUS IS NOT NULL
+                   THEN TRUE
+                   ELSE FALSE
+               END AS IS_AUTO_LOAD
           FROM SCHED_TRANSFORM_RESULT R
          INNER JOIN SCHED_TRANSFORM_TASK T
             ON R.TRANSFORM_TASK_ID = T.TRANSFORM_TASK_ID
@@ -176,6 +182,16 @@
         <if test="searchDto.loadStatus != null and searchDto.loadStatus != 'ALL' and searchDto.loadStatus != 'UNREGISTERED'">
            AND L.STATUS = #{searchDto.loadStatus}
         </if>
+        <choose>
+            <when test="searchDto.loadMode == 'AUTO'">
+               AND T.ANALYSIS_MODEL_VERSION_ID = #{analysisModelVersionId}
+               AND T.AUTO_LOAD_STATUS IS NOT NULL
+            </when>
+            <when test="searchDto.loadMode == 'MANUAL'">
+               AND (T.ANALYSIS_MODEL_VERSION_ID = #{analysisModelVersionId}
+                AND T.AUTO_LOAD_STATUS IS NOT NULL) IS NOT TRUE
+            </when>
+        </choose>
          ORDER BY R.TRANSFORM_RESULT_ID DESC
          OFFSET #{searchDto.offset} ROWS
          FETCH NEXT #{searchDto.size} ROWS ONLY
@@ -215,6 +231,16 @@
                   AND LS.STATUS = #{searchDto.loadStatus}
            )
         </if>
+        <choose>
+            <when test="searchDto.loadMode == 'AUTO'">
+               AND T.ANALYSIS_MODEL_VERSION_ID = #{analysisModelVersionId}
+               AND T.AUTO_LOAD_STATUS IS NOT NULL
+            </when>
+            <when test="searchDto.loadMode == 'MANUAL'">
+               AND (T.ANALYSIS_MODEL_VERSION_ID = #{analysisModelVersionId}
+                AND T.AUTO_LOAD_STATUS IS NOT NULL) IS NOT TRUE
+            </when>
+        </choose>
     </select>
     
     <!-- PENDING 적재 작업을 최대 지정 건수만큼 원자적으로 선점 -->

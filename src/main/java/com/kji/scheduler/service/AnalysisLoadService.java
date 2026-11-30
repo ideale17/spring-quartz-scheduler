@@ -36,7 +36,7 @@ public class AnalysisLoadService {
 	/**
 	 * 선택한 적재 모델의 정보와 가공 결과, 적재 상태를 함께 조회한다.
 	 *
-	 * @param searchDto 적재 모델 식별자, 기간, 적재 상태 및 페이징 정보
+	 * @param searchDto 적재 모델 식별자, 기간, 적재 상태, 적재 방식 및 페이징 정보
 	 * @return 적재 모델 정보와 적재 대상 목록
 	 */
 	@Transactional(readOnly = true)
@@ -64,6 +64,11 @@ public class AnalysisLoadService {
 		String loadStatus = searchDto.getLoadStatus();
 		if (loadStatus != null && !LOAD_SEARCH_STATUSES.contains(loadStatus)) {
 			throw new IllegalArgumentException("지원하지 않는 적재 상태 조회 조건입니다.");
+		}
+
+		String loadMode = searchDto.getLoadMode();
+		if (loadMode != null && !"AUTO".equals(loadMode) && !"MANUAL".equals(loadMode)) {
+			throw new IllegalArgumentException("지원하지 않는 적재 방식 조회 조건입니다.");
 		}
 		
 		// 2. 적재 모델 기본 정보를 조회한다.
