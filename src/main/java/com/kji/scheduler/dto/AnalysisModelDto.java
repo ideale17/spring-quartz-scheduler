@@ -18,6 +18,8 @@ public class AnalysisModelDto {
 	private String targetTable;
 	private String enabled;
 	private Integer currentVersion;
+	private Long transformRuleId;
+	private Integer transformRuleVersionNo;
 	private LocalDateTime createdAt;
 	private LocalDateTime updatedAt;
 	

@@ -7,24 +7,31 @@
 
 	<!-- 데이터 적재 모델 목록 조회 -->
 	<select id="findAnalysisModelList" resultType="com.kji.scheduler.dto.AnalysisModelDto">
-		SELECT ANALYSIS_MODEL_ID,
-			   MODEL_NAME,
-			   DESCRIPTION,
-			   TARGET_SCHEMA,
-			   TARGET_TABLE,
-			   ENABLED,
-			   CURRENT_VERSION,
-			   CREATED_AT,
-			   UPDATED_AT
-		  FROM SCHED_ANALYSIS_MODEL
+		SELECT M.ANALYSIS_MODEL_ID,
+			   M.MODEL_NAME,
+			   M.DESCRIPTION,
+			   M.TARGET_SCHEMA,
+			   M.TARGET_TABLE,
+			   M.ENABLED,
+			   M.CURRENT_VERSION,
+			   M.CREATED_AT,
+			   M.UPDATED_AT,
+			   R.TRANSFORM_RULE_ID,
+			   R.VERSION_NO AS TRANSFORM_RULE_VERSION_NO
+		  FROM SCHED_ANALYSIS_MODEL M
+		  LEFT JOIN SCHED_ANALYSIS_MODEL_VERSION V
+		    ON V.ANALYSIS_MODEL_ID = M.ANALYSIS_MODEL_ID
+		   AND V.VERSION_NO = M.CURRENT_VERSION
+		  LEFT JOIN SCHED_TRANSFORM_RULE_VERSION R
+		    ON R.TRANSFORM_RULE_VERSION_ID = V.TRANSFORM_RULE_VERSION_ID
 		 WHERE 1 = 1
 		<if test="searchDto.modelName != null and searchDto.modelName != ''">
-		   AND MODEL_NAME LIKE '%' || #{searchDto.modelName} || '%'
+		   AND M.MODEL_NAME LIKE '%' || #{searchDto.modelName} || '%'
 		</if>
 		<if test="searchDto.enabled != null and searchDto.enabled != ''">
-		   AND ENABLED = #{searchDto.enabled}
+		   AND M.ENABLED = #{searchDto.enabled}
 		</if>
-		 ORDER BY ANALYSIS_MODEL_ID DESC
+		 ORDER BY M.ANALYSIS_MODEL_ID DESC
 	</select>
 
 	<!-- 분석 대상 테이블의 전체 컬럼명 조회 -->

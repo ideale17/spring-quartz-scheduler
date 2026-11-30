@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.kji.scheduler.dto.TransformAutoConfigDto;
 import com.kji.scheduler.dto.TransformAutoConfigRequestDto;
+import com.kji.scheduler.mapper.AnalysisModelMapper;
 import com.kji.scheduler.mapper.ExternalApiMapper;
 import com.kji.scheduler.mapper.TransformAutoConfigMapper;
 import com.kji.scheduler.mapper.TransformRuleMapper;
@@ -20,14 +21,17 @@ public class TransformAutoConfigService {
 	private final TransformAutoConfigMapper mapper;
 	private final ExternalApiMapper externalApiMapper;
 	private final TransformRuleMapper transformRuleMapper;
+	private final AnalysisModelMapper analysisModelMapper;
 	
 	public TransformAutoConfigService(
 			TransformAutoConfigMapper mapper,
 			ExternalApiMapper externalApiMapper,
-			TransformRuleMapper transformRuleMapper) {
+			TransformRuleMapper transformRuleMapper,
+			AnalysisModelMapper analysisModelMapper) {
 		this.mapper = mapper;
 		this.externalApiMapper = externalApiMapper;
 		this.transformRuleMapper = transformRuleMapper;
+		this.analysisModelMapper = analysisModelMapper;
 	}
 	
 	/**
@@ -67,6 +71,7 @@ public class TransformAutoConfigService {
 		}
 		
 		List<TransformAutoConfigDto> configs = request.getConfigs();
+		List<TransformAutoConfigDto> existingConfigs = mapper.findTransformAutoConfigList(externalApiId);
 		Set<Long> transformRuleIds = new HashSet<>();
 		
 		for (TransformAutoConfigDto config : configs) {
@@ -85,6 +90,27 @@ public class TransformAutoConfigService {
 			
 			if (transformRuleMapper.findTransformRule(config.getTransformRuleId()) == null) {
 				throw new IllegalArgumentException("가공 규칙을 찾을 수 없습니다. transformRuleId: " + config.getTransformRuleId());
+			}
+
+			Long analysisModelId = config.getAnalysisModelId();
+			Long previousModelId = existingConfigs.stream()
+					.filter(existing -> config.getTransformRuleId().equals(existing.getTransformRuleId()))
+					.findFirst()
+					.map(TransformAutoConfigDto::getAnalysisModelId)
+					.orElse(null);
+
+			// 기존 API 호출에서 새 필드를 생략하면 저장된 연결을 보존한다.
+			if (!config.isAnalysisModelIdSpecified()) {
+				config.setAnalysisModelId(previousModelId);
+			} else if (analysisModelId != null && !analysisModelId.equals(previousModelId)) {
+				var model = analysisModelMapper.findAnalysisModel(analysisModelId);
+				var modelVersion = analysisModelMapper.findCurrentAnalysisModelVersion(analysisModelId);
+				var ruleVersion = transformRuleMapper.findCurrentTransformRuleVersion(config.getTransformRuleId());
+
+				if (model == null || !"Y".equals(model.getEnabled()) || modelVersion == null || ruleVersion == null
+						|| !ruleVersion.getTransformRuleVersionId().equals(modelVersion.getTransformRuleVersionId())) {
+					throw new IllegalArgumentException("현재 가공 버전과 일치하는 사용 중인 적재 모델을 선택해 주세요.");
+				}
 			}
 		}
 		

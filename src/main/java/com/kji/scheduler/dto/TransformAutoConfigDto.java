@@ -3,6 +3,9 @@ package com.kji.scheduler.dto;
 
 import java.time.LocalDateTime;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonSetter;
+
 import lombok.Data;
 
 /**
@@ -19,7 +22,22 @@ public class TransformAutoConfigDto {
 	private Integer currentVersion;
 	private String ruleEnabled;
 	private String enabled;
+	private Long analysisModelId;
+	@JsonIgnore
+	private boolean analysisModelIdSpecified;
+	private String analysisModelName;
+	private String analysisModelEnabled;
+	private Long analysisModelVersionId;
+	private Integer analysisModelVersionNo;
+	private Long analysisModelTransformRuleVersionId;
+	private Integer analysisModelTransformRuleVersionNo;
 	private LocalDateTime createdAt;
 	private LocalDateTime updatedAt;
+
+	@JsonSetter
+	public void setAnalysisModelId(Long analysisModelId) {
+		this.analysisModelId = analysisModelId;
+		this.analysisModelIdSpecified = true;
+	}
 	
 }

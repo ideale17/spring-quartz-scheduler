@@ -71,6 +71,56 @@
            AND T.STATUS = 'SUCCESS'
     </insert>
     
+    <select id="findPendingAutoLoadTaskIds" resultType="long">
+        SELECT TRANSFORM_TASK_ID
+          FROM SCHED_TRANSFORM_TASK
+         WHERE AUTO_LOAD_STATUS = 'PENDING'
+         ORDER BY TRANSFORM_TASK_ID
+         LIMIT #{batchSize}
+    </select>
+
+    <select id="lockPendingAutoLoadTask" resultType="com.kji.scheduler.dto.TransformTaskDto">
+        SELECT TRANSFORM_TASK_ID, ANALYSIS_MODEL_VERSION_ID, RAW_DATA_ID
+          FROM SCHED_TRANSFORM_TASK
+         WHERE TRANSFORM_TASK_ID = #{transformTaskId}
+           AND AUTO_LOAD_STATUS = 'PENDING'
+         FOR UPDATE SKIP LOCKED
+    </select>
+
+    <insert id="insertAutoLoadSource">
+        INSERT INTO SCHED_ANALYSIS_LOAD_SOURCE (
+            ANALYSIS_MODEL_VERSION_ID, RAW_DATA_ID, TRANSFORM_RESULT_ID, STATUS
+        )
+        SELECT T.ANALYSIS_MODEL_VERSION_ID, T.RAW_DATA_ID, R.TRANSFORM_RESULT_ID, 'PENDING'
+          FROM SCHED_TRANSFORM_TASK T
+         INNER JOIN SCHED_TRANSFORM_RESULT R ON R.TRANSFORM_TASK_ID = T.TRANSFORM_TASK_ID
+         INNER JOIN SCHED_ANALYSIS_MODEL_VERSION V
+            ON V.ANALYSIS_MODEL_VERSION_ID = T.ANALYSIS_MODEL_VERSION_ID
+           AND V.TRANSFORM_RULE_VERSION_ID = T.TRANSFORM_RULE_VERSION_ID
+         WHERE T.TRANSFORM_TASK_ID = #{transformTaskId}
+           AND T.STATUS = 'SUCCESS'
+           AND T.AUTO_LOAD_STATUS = 'PENDING'
+        ON CONFLICT (ANALYSIS_MODEL_VERSION_ID, RAW_DATA_ID) DO NOTHING
+    </insert>
+
+    <select id="existsLoadSource" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1
+              FROM SCHED_ANALYSIS_LOAD_SOURCE
+             WHERE ANALYSIS_MODEL_VERSION_ID = #{analysisModelVersionId}
+               AND RAW_DATA_ID = #{rawDataId}
+        )
+    </select>
+
+    <update id="updateAutoLoadRegistration">
+        UPDATE SCHED_TRANSFORM_TASK
+           SET AUTO_LOAD_STATUS = #{status},
+               AUTO_LOAD_ERROR_MESSAGE = #{errorMessage, jdbcType=VARCHAR},
+               UPDATED_AT = CURRENT_TIMESTAMP
+         WHERE TRANSFORM_TASK_ID = #{transformTaskId}
+           AND AUTO_LOAD_STATUS = 'PENDING'
+    </update>
+
     <!-- 적재 모델에 연결된 가공 규칙 버전 번호 조회 -->
     <select id="findTransformRuleVersionNo" resultType="java.lang.Integer">
         SELECT VERSION_NO

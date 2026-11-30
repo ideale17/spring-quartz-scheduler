@@ -43,8 +43,7 @@ public class AutoTransformTaskRegistrationService {
 		}
 		
 		// 2. 활성 자동 가공 규칙의 현재 버전을 조회한다.
-		List<TransformAutoConfigDto> configs =
-				transformAutoConfigMapper.findEnabledAutoTransformRules(externalApiId);
+		List<TransformAutoConfigDto> configs = transformAutoConfigMapper.findEnabledAutoTransformRules(externalApiId);
 		
 		// 3. 가공 규칙별로 대기 작업을 등록한다.
 		for (TransformAutoConfigDto config : configs) {
@@ -52,12 +51,12 @@ public class AutoTransformTaskRegistrationService {
 			TransformTaskDto task = new TransformTaskDto();
 			task.setRawDataId(rawDataId);
 			task.setTransformRuleVersionId(config.getTransformRuleVersionId());
+			task.setAnalysisModelVersionId(config.getAnalysisModelVersionId());
 			task.setRequestType("SCHEDULED");
 			task.setStatus("PENDING");
 			
 			if (transformTaskMapper.insertTransformTask(task) != 1 || task.getTransformTaskId() == null) {
-				throw new IllegalStateException(
-						"자동 가공 작업 등록에 실패했습니다. transformRuleId: " + config.getTransformRuleId());
+				throw new IllegalStateException("자동 가공 작업 등록에 실패했습니다. transformRuleId: " + config.getTransformRuleId());
 			}
 		}
 		

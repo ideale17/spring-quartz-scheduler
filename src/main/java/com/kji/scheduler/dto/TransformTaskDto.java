@@ -13,6 +13,7 @@ public class TransformTaskDto {
 	private Long transformTaskId;
 	private Long rawDataId;
 	private Long transformRuleVersionId;
+	private Long analysisModelVersionId;
 	private String requestType;
 	private String status;
 	private Integer attemptCount;

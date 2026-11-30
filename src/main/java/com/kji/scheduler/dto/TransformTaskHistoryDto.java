@@ -18,6 +18,8 @@ public class TransformTaskHistoryDto {
 	private String status;
 	private Integer attemptCount;
 	private String errorMessage;
+	private String autoLoadStatus;
+	private String autoLoadErrorMessage;
 	private Long transformResultId;
 	private LocalDateTime createdAt;
 	private LocalDateTime startedAt;
