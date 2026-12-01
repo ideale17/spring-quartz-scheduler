@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.kji.scheduler.service.DashboardService;
@@ -25,10 +26,15 @@ public class DashboardController {
 	 * @return Dashboard 운영 정보 또는 오류 메시지를 담은 HTTP 응답
 	 */
 	@GetMapping("/info")
-	public ResponseEntity<?> getDashboardInfo() {
+	public ResponseEntity<?> getDashboardInfo(@RequestParam(name = "externalApiId", required = false) Long externalApiId) {
 		
 		try {
-			return ResponseEntity.ok(dashboardService.getDashboard());
+			return ResponseEntity.ok(externalApiId == null
+					? dashboardService.getDashboard()
+					: dashboardService.getDashboard(externalApiId));
+
+		} catch (IllegalArgumentException e) {
+			return ResponseEntity.badRequest().body(e.getMessage());
 			
 		} catch (SchedulerException e) {
 			return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Dashboard 정보 조회 실패 (Scheduler 예외): " + e.getMessage());

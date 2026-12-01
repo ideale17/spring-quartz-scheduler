@@ -132,6 +132,15 @@ Quartz 데이터 변경은 기존 Scheduler API를 통해 수행한다.
 
 구체적인 Java 및 SQL 작성 스타일은 `docs/coding-conventions.md`를 따른다.
 
+### 대시보드 데이터 처리 현황
+
+- `GET /dashboard/info`의 `externalApiId`는 `pipelineSummary`에만 적용한다. 생략하면 전체 API를 집계한다. 기존 Job 요약, 최근 실패 Job과 `pipelineJobs`는 시스템 전체 기준이다.
+- 현재 대기는 가공 작업 `STATUS`, 자동 적재 등록 `AUTO_LOAD_STATUS`, 적재 작업 `STATUS`의 `PENDING`을 각각 집계한다. 적재 집계의 단위는 적재 작업 건수다.
+- 수집 건수는 `COLLECTED_AT`, API 실행 결과는 `FINISHED_AT`을 기준으로 집계한다. 가공 및 적재 작업 등록은 `CREATED_AT`, 성공·실패는 `FINISHED_AT`을 기준으로 집계한다.
+- 자동 적재 등록 대상은 적재 모델 버전이 확정된 가공 성공 작업을 가공 종료 시각으로 집계한다. 신규 등록과 등록 실패는 각각 `REGISTERED`, `FAILED` 상태의 `UPDATED_AT`을 기준으로 집계한다. `ALREADY_REGISTERED`는 신규 등록에서 제외한다.
+- 오늘 수집은 서버 날짜의 자정부터, 최근 처리 실적은 `queriedAt` 기준 직전 1시간을 집계한다. 최근 처리 실적은 조회 시점의 작업 상태를 사용한다.
+- `pipelineJobs`는 Quartz에 등록된 Job 중 클래스가 `JobClassRegistry`에 등록된 모든 Job의 스케줄 상태와 최근 실행 결과를 제공한다. 실행 이력은 Job 이름과 그룹으로 구분한다.
+
 ### 적재 대상 조회
 
 - `GET /analysis-load/list`는 적재 모델별 가공 결과와 적재 상태를 조회한다. `loadStatus`를 생략하거나 `ALL`로 지정하면 기존 조회 조건을 사용한다.

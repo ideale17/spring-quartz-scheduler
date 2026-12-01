@@ -7,6 +7,9 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import com.kji.scheduler.dto.DashboardExecutionSummaryDto;
+import com.kji.scheduler.dto.DashboardJobStatusDto;
+import com.kji.scheduler.dto.DashboardPipelineSummaryDto;
+import com.kji.scheduler.dto.JobInfoDto;
 import com.kji.scheduler.dto.RecentFailedJobDto;
 
 @Mapper
@@ -29,5 +32,13 @@ public interface DashboardMapper {
 	 * @return 최근 실패한 Job 실행 이력 목록
 	 */
 	List<RecentFailedJobDto> findRecentFailedJobs();
+	
+	DashboardPipelineSummaryDto findPipelineSummary(
+			@Param("externalApiId") Long externalApiId,
+			@Param("todayStart") LocalDateTime todayStart,
+			@Param("recentStart") LocalDateTime recentStart,
+			@Param("queriedAt") LocalDateTime queriedAt);
+
+	List<DashboardJobStatusDto> findLatestJobExecutions(@Param("jobs") List<JobInfoDto> jobs);
 	
 }

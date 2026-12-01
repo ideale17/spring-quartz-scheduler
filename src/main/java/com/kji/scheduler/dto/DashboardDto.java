@@ -1,5 +1,6 @@
 package com.kji.scheduler.dto;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import lombok.Data;
@@ -19,5 +20,9 @@ public class DashboardDto {
     private long todayFailedCount;
     
     private List<RecentFailedJobDto> recentFailedJobs;
+    
+    private LocalDateTime queriedAt;
+    private DashboardPipelineSummaryDto pipelineSummary;
+    private List<DashboardJobStatusDto> pipelineJobs;
     
 }
