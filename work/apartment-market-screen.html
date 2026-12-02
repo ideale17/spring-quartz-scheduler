@@ -1,0 +1,348 @@
+<div id="apartment-market-preview">
+  <div class="market-app">
+    <aside class="market-nav" aria-label="Scheduler 메뉴 예시">
+      <div class="market-brand"><strong>Scheduler</strong><span>Quartz Management</span></div>
+      <span class="market-nav-label">OVERVIEW</span>
+      <span class="market-nav-item">대시보드</span>
+      <span class="market-nav-label">DATA LOADING</span>
+      <span class="market-nav-item">적재 데이터 조회</span>
+      <span class="market-nav-label">AI ANALYSIS</span>
+      <span class="market-nav-item">AI 데이터 분석</span>
+      <span class="market-nav-item market-active" aria-current="page">적재 데이터 분석</span>
+    </aside>
+    <div class="market-main">
+      <header class="market-heading"><h1>적재 데이터 분석</h1><span>예시 데이터</span></header>
+      <div class="market-content">
+        <form class="market-filters market-panel">
+          <label class="market-type">분석 데이터
+            <select name="analysis">
+              <option value="apartments">아파트 매매 실거래</option>
+              <option value="migration">지역별 인구이동</option>
+            </select>
+          </label>
+          <div class="market-filter-row">
+            <label><span id="market-area-label">시군구</span><select name="area"></select></label>
+            <label><span id="market-start-label">시작 계약월</span><select name="start"></select></label>
+            <label><span id="market-end-label">종료 계약월</span><select name="end"></select></label>
+            <label id="market-movement-filter" hidden>이동 범위
+              <select name="movement"><option value="all">전체</option><option value="cross">시도 간 이동</option></select>
+            </label>
+            <button type="submit" class="market-primary">조회</button>
+          </div>
+          <p class="market-error" role="alert" hidden>종료월은 시작월과 같거나 이후여야 합니다.</p>
+        </form>
+        <p id="market-waiting" class="market-waiting" role="status" hidden>조회 조건을 선택한 뒤 조회하세요.</p>
+        <section id="market-results" aria-labelledby="market-result-title">
+          <div class="market-title-row" aria-live="polite">
+            <h2 id="market-result-title">월별 지표</h2><span id="market-scope"></span>
+          </div>
+          <div class="market-charts">
+            <section class="market-panel market-chart-panel">
+              <h3 id="market-primary-title"></h3>
+              <div id="market-volume" class="market-plot"></div>
+            </section>
+            <section class="market-panel market-chart-panel">
+              <h3 id="market-secondary-title"></h3>
+              <div id="market-price" class="market-plot"></div>
+            </section>
+          </div>
+          <div class="market-legend"><span data-apartment>▧ 잠정</span><span data-apartment>◇ 가격 표본 1–9건</span><span>× 데이터 미확인</span></div>
+          <section class="market-panel market-table-panel" aria-labelledby="market-table-title">
+            <h3 id="market-table-title">월별 집계 근거</h3>
+            <div class="market-table-scroll">
+              <table>
+                <thead><tr id="market-columns"></tr></thead>
+                <tbody id="market-rows"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+        <section class="market-panel market-ai" aria-labelledby="market-ai-title">
+          <div class="market-title-row"><h2 id="market-ai-title">AI 해설</h2><button type="button" id="market-explain">해설 생성</button></div>
+          <p id="market-explanation" aria-live="polite">현재 조회 결과로 해설을 생성합니다.</p>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  #apartment-market-preview {
+    color-scheme: light dark;
+    --app-page: light-dark(#f5f6f8, #15191f);
+    --app-surface: light-dark(#ffffff, #20262e);
+    --app-text: light-dark(#172030, #edf2f8);
+    --app-muted: light-dark(#4b596c, #a9b5c6);
+    --app-border: light-dark(#dce2eb, #394554);
+    --app-action: light-dark(#151e30, #d7e6fb);
+    --app-action-text: light-dark(#ffffff, #162337);
+    --app-chart: light-dark(#426991, #93b5da);
+    --app-warning: light-dark(#835719, #edbc76);
+    --app-error: light-dark(#a42424, #ffa6a6);
+    color: var(--app-text);
+    font: 14px/1.5 system-ui, 'Malgun Gothic', sans-serif;
+  }
+  #apartment-market-preview * { box-sizing: border-box; }
+  #apartment-market-preview [hidden] { display: none; }
+  #apartment-market-preview .market-app { display: grid; grid-template-columns: 156px minmax(0, 1fr); background: var(--app-page); }
+  #apartment-market-preview .market-nav { padding: 16px 10px; border-right: 1px solid var(--app-border); background: var(--app-surface); }
+  #apartment-market-preview .market-brand { display: grid; gap: 2px; margin: 0 0 24px 5px; }
+  #apartment-market-preview .market-brand span, #apartment-market-preview .market-nav-label { color: var(--app-muted); font-size: 11px; }
+  #apartment-market-preview .market-nav-label { display: block; margin: 16px 5px 5px; }
+  #apartment-market-preview .market-nav-item { display: block; padding: 7px 6px; border-radius: 5px; font-size: 12px; }
+  #apartment-market-preview .market-active { background: var(--app-action); color: var(--app-action-text); }
+  #apartment-market-preview .market-heading, #apartment-market-preview .market-title-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; }
+  #apartment-market-preview .market-heading { padding: 14px 18px; background: var(--app-surface); border-bottom: 1px solid var(--app-border); }
+  #apartment-market-preview .market-heading span, #apartment-market-preview .market-title-row span, #apartment-market-preview h3 span { font-size: 12px; color: var(--app-muted); font-weight: 400; }
+  #apartment-market-preview h1, #apartment-market-preview h2, #apartment-market-preview h3, #apartment-market-preview p { margin: 0; }
+  #apartment-market-preview h1 { font-size: 19px; }
+  #apartment-market-preview h2 { font-size: 16px; }
+  #apartment-market-preview h3 { font-size: 14px; }
+  #apartment-market-preview .market-content { display: grid; gap: 15px; padding: 16px 18px 18px; }
+  #apartment-market-preview .market-panel { padding: 12px; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); }
+  #apartment-market-preview .market-type { margin-bottom: 10px; max-width: 270px; }
+  #apartment-market-preview .market-filter-row { display: grid; grid-template-columns: minmax(135px, 1.4fr) minmax(110px, 1fr) minmax(110px, 1fr) auto; gap: 10px; align-items: end; }
+  #apartment-market-preview .market-filter-row:has(#market-movement-filter:not([hidden])) { grid-template-columns: minmax(112px, 1.3fr) repeat(3, minmax(100px, 1fr)) auto; }
+  #apartment-market-preview label { display: grid; min-width: 0; gap: 4px; font-size: 12px; }
+  #apartment-market-preview select, #apartment-market-preview button { min-height: 34px; padding: 5px 9px; border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-surface); color: var(--app-text); font: inherit; }
+  #apartment-market-preview select { width: 100%; min-width: 0; }
+  #apartment-market-preview button { white-space: nowrap; padding-inline: 13px; }
+  #apartment-market-preview button:disabled { opacity: .56; }
+  #apartment-market-preview .market-primary { background: var(--app-action); color: var(--app-action-text); border-color: var(--app-action); }
+  #apartment-market-preview .market-error { margin-top: 8px; color: var(--app-error); font-size: 12px; }
+  #apartment-market-preview .market-waiting { color: var(--app-muted); }
+  #apartment-market-preview .market-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+  #apartment-market-preview .market-plot { min-width: 0; min-height: 145px; }
+  #apartment-market-preview .market-chart { display: block; width: 100%; height: 145px; }
+  #apartment-market-preview .market-chart text { fill: var(--app-muted); font-size: 11px; }
+  #apartment-market-preview .market-chart line { stroke: var(--app-border); }
+  #apartment-market-preview .market-chart .measure { fill: var(--app-chart); }
+  #apartment-market-preview .market-chart .price-line { fill: none; stroke: var(--app-chart); stroke-width: 2; }
+  #apartment-market-preview .market-chart .small-sample { fill: var(--app-surface); stroke: var(--app-chart); stroke-width: 2; }
+  #apartment-market-preview .market-chart .provisional { fill: var(--app-surface); stroke: var(--app-warning); stroke-width: 2; stroke-dasharray: 2 2; }
+  #apartment-market-preview .market-chart .provisional-fill { stroke: var(--app-warning); }
+  #apartment-market-preview .market-legend { display: flex; flex-wrap: wrap; gap: 5px 15px; padding: 6px 1px 10px; color: var(--app-muted); font-size: 12px; }
+  #apartment-market-preview .market-table-panel h3 { margin-bottom: 6px; }
+  #apartment-market-preview .market-table-scroll { overflow-x: auto; }
+  #apartment-market-preview table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  #apartment-market-preview td, #apartment-market-preview th { padding: 6px 7px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--app-border); }
+  #apartment-market-preview thead th { color: var(--app-muted); font-weight: 500; }
+  #apartment-market-preview tbody tr:last-child>* { border-bottom: 0; }
+  #apartment-market-preview .market-numeric { text-align: right; }
+  #apartment-market-preview .market-caution { color: var(--app-warning); }
+  #apartment-market-preview .market-ai p { margin-top: 6px; color: var(--app-muted); font-size: 13px; }
+  @media (max-width: 830px) { #apartment-market-preview .market-app { grid-template-columns: minmax(0, 1fr); } #apartment-market-preview .market-nav { display: none; } }
+  @media (max-width: 600px) { #apartment-market-preview .market-heading, #apartment-market-preview .market-content { padding-inline: 10px; } #apartment-market-preview .market-filter-row, #apartment-market-preview .market-filter-row:has(#market-movement-filter:not([hidden])) { grid-template-columns: repeat(2, minmax(0, 1fr)); } #apartment-market-preview .market-charts { grid-template-columns: minmax(0, 1fr); } }
+  @media (pointer: coarse) { #apartment-market-preview select, #apartment-market-preview button { min-height: 44px; } }
+</style>
+
+<script>
+  (() => {
+    const root = document.getElementById('apartment-market-preview');
+    const form = root.querySelector('form');
+    const analysis = form.elements.namedItem('analysis');
+    const area = form.elements.namedItem('area');
+    const start = form.elements.namedItem('start');
+    const end = form.elements.namedItem('end');
+    const movement = form.elements.namedItem('movement');
+    const error = root.querySelector('.market-error');
+    const waiting = root.querySelector('#market-waiting');
+    const results = root.querySelector('#market-results');
+    const aiPanel = root.querySelector('.market-ai');
+    const scope = root.querySelector('#market-scope');
+    const columns = root.querySelector('#market-columns');
+    const rows = root.querySelector('#market-rows');
+    const volumePlot = root.querySelector('#market-volume');
+    const pricePlot = root.querySelector('#market-price');
+    const primaryTitle = root.querySelector('#market-primary-title');
+    const secondaryTitle = root.querySelector('#market-secondary-title');
+    const areaLabel = root.querySelector('#market-area-label');
+    const startLabel = root.querySelector('#market-start-label');
+    const endLabel = root.querySelector('#market-end-label');
+    const movementFilter = root.querySelector('#market-movement-filter');
+    const apartmentLegend = root.querySelectorAll('[data-apartment]');
+    const explain = root.querySelector('#market-explain');
+    const explanation = root.querySelector('#market-explanation');
+    const n = new Intl.NumberFormat('ko-KR');
+    const months = ['06', '07', '08', '09', '10', '11'];
+    const analyses = {
+      apartments: {
+        areaLabel: '시군구', areas: [['서울 강남구', 'gangnam'], ['서울 송파구', 'songpa']],
+        monthLabel: '계약월', priceSample: true, provisionalMonth: '11',
+        primary: { label: '거래 건수', unit: '건', ticks: [0, 40, 80, 120] },
+        secondary: { label: '㎡당 거래가격 중앙값', unit: '만원/㎡', ticks: [2000, 2400, 2800, 3200] },
+        sources: ['08.10 09:10', '09.04 09:10', '10.05 09:10', '11.06 09:10', '12.02 09:10', '12.02 09:10'],
+        samples: {
+          gangnam: [[82, 2635, 79], [107, 2698, 103], [95, 2787, 92], [8, 2754, 8], [null, null], [44, 2801, 43]],
+          songpa: [[66, 2320, 63], [0, null, 0], [103, 2510, 100], [112, 2619, 110], [74, 2515, 73], [34, 2570, 31]],
+        },
+      },
+      migration: {
+        areaLabel: '시도', areas: [['서울특별시', 'seoul'], ['경기도', 'gyeonggi']],
+        monthLabel: '기준월', priceSample: false,
+        primary: { label: '전입 인원', unit: '명', ticks: [0, 500, 1000, 1500] },
+        secondary: { label: '전출 인원', unit: '명', ticks: [0, 500, 1000, 1500] },
+        sources: ['07.25 10:20', '08.25 10:20', '09.25 10:20', '10.26 10:20', '11.25 10:20', null],
+        samples: {
+          seoul: [[1123, 1190], [1201, 1146], [1239, 1182], [1019, 1111], [1225, 1158], [null, null]],
+          gyeonggi: [[1334, 1298], [1358, 1212], [1263, 1318], [1125, 1204], [1219, 1294], [null, null]],
+        },
+        crossProvince: {
+          seoul: [[508, 560], [540, 525], [551, 529], [473, 518], [552, 534], [null, null]],
+          gyeonggi: [[650, 631], [662, 594], [607, 643], [563, 587], [581, 604], [null, null]],
+        },
+      },
+    };
+    const defaultMessage = '현재 조회 결과로 해설을 생성합니다.';
+    let current = analyses.apartments;
+    let visible = [];
+
+    function text(value) {
+      return value == null ? '—' : n.format(value);
+    }
+
+    function status(point) {
+      if (point.primary == null) return '데이터 미확인';
+      const labels = [];
+      if (point.provisional) labels.push('잠정');
+      if (point.sample > 0 && point.sample < 10) labels.push('가격 소표본');
+      return labels.join(' · ') || '—';
+    }
+
+    function canCompareSecondary(point) {
+      return point.secondary != null && !point.provisional && (!current.priceSample || point.sample >= 10);
+    }
+
+    function renderChart(plot, secondary) {
+      const metric = secondary ? current.secondary : current.primary;
+      const width = plot.clientWidth || 320;
+      const left = 44;
+      const right = width - 10;
+      const baseline = 113;
+      const plotHeight = 95;
+      const min = metric.ticks[0];
+      const max = metric.ticks.at(-1);
+      const step = (right - left) / Math.max(visible.length, 1);
+      const x = (index) => left + step * (index + 0.5);
+      const y = (value) => baseline - plotHeight * ((value - min) / (max - min));
+      const barWidth = Math.min(step * 0.52, 38);
+      const lines = metric.ticks.map((tick) => `<line x1="${left}" y1="${y(tick)}" x2="${right}" y2="${y(tick)}"/><text x="${left - 7}" y="${y(tick) + 4}" text-anchor="end">${text(tick)}</text>`).join('');
+      const axis = visible.map((point, i) => `<text x="${x(i)}" y="135" text-anchor="middle">${Number(point.month)}월</text>`).join('');
+      const segments = secondary ? visible.slice(1).map((point, previousIndex) => {
+        const previous = visible[previousIndex];
+        if (!canCompareSecondary(previous) || !canCompareSecondary(point)) return '';
+        return `<line class="price-line" x1="${x(previousIndex)}" y1="${y(previous.secondary)}" x2="${x(previousIndex + 1)}" y2="${y(point.secondary)}"/>`;
+      }).join('') : '';
+      const marks = visible.map((point, i) => {
+        const center = x(i);
+        const value = secondary ? point.secondary : point.primary;
+        if (value == null) {
+          return point.primary == null ? `<text x="${center}" y="${baseline - 9}" text-anchor="middle" data-tooltip="${Number(point.month)}월 데이터 미확인">×</text>` : '';
+        }
+        const markY = y(value);
+        const smallSample = secondary && current.priceSample && point.sample < 10;
+        const tooltip = `${Number(point.month)}월 ${text(value)}${metric.unit}${point.provisional ? ' · 잠정' : ''}${smallSample ? ' · 가격 소표본' : ''}`;
+        if (!secondary) {
+          if (value === 0) return `<circle cx="${center}" cy="${baseline}" r="3" class="measure" data-tooltip="${tooltip}"/>`;
+          return `<rect x="${center - barWidth / 2}" y="${markY}" width="${barWidth}" height="${baseline - markY}" rx="3" class="${point.provisional ? '' : 'measure'}" ${point.provisional ? 'fill="url(#market-provisional-pattern)"' : ''} data-tooltip="${tooltip}"/>`;
+        }
+        if (smallSample) return `<rect x="${center - 3.5}" y="${markY - 3.5}" width="7" height="7" transform="rotate(45 ${center} ${markY})" class="small-sample" data-tooltip="${tooltip}"/>`;
+        return `<circle cx="${center}" cy="${markY}" r="4.5" class="${point.provisional ? 'provisional' : 'measure'}" data-tooltip="${tooltip}"/>`;
+      }).join('');
+      const pattern = secondary ? '' : '<defs><pattern id="market-provisional-pattern" width="6" height="6" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><line x1="0" y1="0" x2="0" y2="6" stroke-width="3" class="provisional-fill"/></pattern></defs>';
+      const chartLabel = `${current.monthLabel}별 ${metric.label}. 정확한 수치는 월별 집계 근거 표에서 확인할 수 있습니다.`;
+      plot.innerHTML = `<svg class="market-chart" viewBox="0 0 ${width} 145" role="img" aria-label="${chartLabel}">${pattern}${lines}${axis}${segments}${marks}</svg>`;
+    }
+
+    function renderCharts() {
+      if (results.hidden) return;
+      renderChart(volumePlot, false);
+      renderChart(pricePlot, true);
+    }
+
+    function setDatasetFilters() {
+      const dataset = analyses[analysis.value];
+      areaLabel.textContent = dataset.areaLabel;
+      area.replaceChildren(...dataset.areas.map(([label, value]) => new Option(label, value)));
+      startLabel.textContent = `시작 ${dataset.monthLabel}`;
+      endLabel.textContent = `종료 ${dataset.monthLabel}`;
+      movementFilter.hidden = !dataset.crossProvince;
+      movement.disabled = movementFilter.hidden;
+      movement.value = 'all';
+      start.value = months[0];
+      end.value = months.at(-1);
+      error.hidden = true;
+    }
+
+    function renderResults() {
+      if (start.value > end.value) {
+        error.hidden = false;
+        return;
+      }
+      error.hidden = true;
+      current = analyses[analysis.value];
+      const crossProvince = Boolean(current.crossProvince) && movement.value === 'cross';
+      const samples = crossProvince ? current.crossProvince : current.samples;
+      visible = samples[area.value].map(([primary, secondary, sample], index) => ({
+        primary, secondary, sample, month: months[index], source: current.sources[index], provisional: months[index] === current.provisionalMonth,
+      })).filter((point) => point.month >= start.value && point.month <= end.value);
+      const scopeParts = [area.selectedOptions[0].textContent, `2026.${start.value}–${end.value}`];
+      if (crossProvince) scopeParts.push('시도 간 이동');
+      scope.textContent = scopeParts.join(' · ');
+      for (const [heading, metric] of [[primaryTitle, current.primary], [secondaryTitle, current.secondary]]) {
+        heading.innerHTML = `${metric.label} <span>(${metric.unit})</span>`;
+      }
+      for (const legend of apartmentLegend) legend.hidden = !current.priceSample;
+      columns.innerHTML = [current.monthLabel, current.primary.label, current.secondary.label, ...(current.priceSample ? ['가격 표본'] : []), '수집일시', '상태'].map((column) => `<th scope="col">${column}</th>`).join('');
+      rows.innerHTML = visible.map((point) => `<tr><th scope="row">2026.${point.month}</th><td class="market-numeric">${text(point.primary)}</td><td class="market-numeric">${text(point.secondary)}</td>${current.priceSample ? `<td class="market-numeric">${text(point.sample)}</td>` : ''}<td>${point.primary == null ? '—' : point.source}</td><td class="${status(point) === '—' ? '' : 'market-caution'}">${status(point)}</td></tr>`).join('');
+      explanation.textContent = defaultMessage;
+      explain.textContent = '해설 생성';
+      explain.disabled = visible.every((point) => point.primary == null);
+      if (explain.disabled) explanation.textContent = '수집과 적재가 확인된 월이 없습니다.';
+      waiting.hidden = true;
+      results.hidden = false;
+      aiPanel.hidden = false;
+      renderCharts();
+    }
+
+    for (const month of months) {
+      start.add(new Option(`2026년 ${Number(month)}월`, month));
+      end.add(new Option(`2026년 ${Number(month)}월`, month));
+    }
+    setDatasetFilters();
+    analysis.addEventListener('change', () => {
+      setDatasetFilters();
+      waiting.hidden = false;
+      results.hidden = true;
+      aiPanel.hidden = true;
+    });
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      renderResults();
+    });
+    explain.addEventListener('click', () => {
+      const pairs = visible.slice(1).map((point, index) => [visible[index], point]);
+      const comparable = pairs.filter(([previous, point]) => previous.primary != null && point.primary != null && !previous.provisional && !point.provisional);
+      const secondaryPair = comparable.filter(([previous, point]) => canCompareSecondary(previous) && canCompareSecondary(point)).at(-1);
+      const primaryPair = comparable.at(-1);
+      const messages = [];
+      for (const [pair, key] of [[primaryPair, 'primary'], [secondaryPair, 'secondary']]) {
+        if (pair) {
+          const [previous, point] = pair;
+          const metric = current[key];
+          messages.push(`${metric.label} 집계값은 ${Number(previous.month)}월 ${text(previous[key])}${metric.unit}, ${Number(point.month)}월 ${text(point[key])}${metric.unit}입니다.`);
+        }
+      }
+      if (!messages.length) messages.push('조회 범위에 전월 비교가 가능한 월이 없습니다. 확인된 지표는 표에서 볼 수 있습니다.');
+      if (visible.some((point) => point.primary != null && point.provisional)) messages.push(`${Number(current.provisionalMonth)}월은 잠정 수치입니다.`);
+      explanation.textContent = messages.join(' ');
+      explain.textContent = '해설 다시 생성';
+    });
+    renderResults();
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(renderCharts);
+      observer.observe(volumePlot);
+      observer.observe(pricePlot);
+    }
+  })();
+</script>

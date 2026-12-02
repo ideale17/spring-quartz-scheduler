@@ -46,7 +46,7 @@ public class SecurityConfig {
 			"/transform-result/list", "/transform-result/detail",
 			"/analysis-model/list", "/analysis-model/detail", "/analysis-model/versions",
 			"/analysis-model/version/detail", "/analysis-load/list", "/analysis-load/results",
-			"/ai-analysis/dataset", "/ai-analysis/preview"
+			"/ai-analysis/dataset", "/ai-analysis/preview", "/ai-analysis/real-estate/summary"
 	};
 	
 	@Bean
@@ -100,7 +100,7 @@ public class SecurityConfig {
 					.requestMatchers(HttpMethod.POST, "/transform-task/add").hasRole("ADMIN")
 					
 					// 6. AI 분석 실행은 관리자만 허용한다.
-					.requestMatchers(HttpMethod.POST, "/ai-analysis/execute").hasRole("ADMIN")
+					.requestMatchers(HttpMethod.POST, "/ai-analysis/execute", "/ai-analysis/real-estate/explain").hasRole("ADMIN")
 					
 					// 7. 데이터 적재 모델 등록 및 수정은 관리자만 허용한다.
 					.requestMatchers(HttpMethod.POST, "/analysis-model/add").hasRole("ADMIN")

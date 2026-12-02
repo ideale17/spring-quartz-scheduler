@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kji.scheduler.mapper.RealEstateAnalysisMapper">
+	<!-- 적재 행이 있는 계약월의 거래 건수와 가격 지표 조회 -->
+	<select id="findMonthlyMetrics" resultType="com.kji.scheduler.dto.RealEstateMonthlyMetricDto">
+		WITH trades AS (
+			SELECT CAST(T.contract_date - (EXTRACT(DAY FROM T.contract_date) - 1) * INTERVAL '1' DAY
+			           AS date) AS contract_month,
+			       T.created_at AS loaded_at,
+			       T.cdeal_date IS NULL AND coalesce(upper(trim(T.cdeal_type)), '') <![CDATA[ <> ]]> 'O' AS included,
+			       CASE WHEN T.price_10k_krw > 0 AND T.exclu_use_ar > 0
+			            THEN T.price_10k_krw / T.exclu_use_ar END AS price_per_square_meter
+			  FROM public.real_estate_sale_trade T
+			 WHERE T.sgg_cd = #{sggCd}
+			   AND T.contract_date >= #{startMonth}
+			   AND T.contract_date <![CDATA[ < ]]> CAST(#{endMonth} AS date) + INTERVAL '1' MONTH
+		)
+		SELECT contract_month,
+		       max(loaded_at) AS loaded_at,
+		       count(*) FILTER (WHERE included) AS trade_count,
+		       count(price_per_square_meter) FILTER (WHERE included) AS price_sample_count,
+		       round(CAST(percentile_cont(0.5) WITHIN GROUP (ORDER BY price_per_square_meter)
+		           FILTER (WHERE included) AS numeric), 2) AS median_price_per_square_meter
+		  FROM trades
+		 GROUP BY contract_month
+		 ORDER BY contract_month
+	</select>
+</mapper>

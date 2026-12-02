@@ -12,11 +12,14 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayOutputStream;
+import java.math.BigDecimal;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
@@ -28,6 +31,9 @@ import org.mockito.ArgumentCaptor;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kji.scheduler.dto.AiAnalysisDatasetDto;
+import com.kji.scheduler.dto.RealEstateAnalysisSearchDto;
+import com.kji.scheduler.dto.RealEstateAnalysisSummaryDto;
+import com.kji.scheduler.dto.RealEstateMonthlyMetricDto;
 
 class OpenAiAnalysisClientTest {
 
@@ -58,6 +64,81 @@ class OpenAiAnalysisClientTest {
 		dataset.setSourceCount(2);
 		dataset.setRecordCount(3);
 		dataset.setDuplicateCandidateCount(0);
+	}
+
+	@Test
+	void explainsTrendsAndPeriodsWithoutComparingProvisionalMonths() throws Exception {
+		mockResponses("""
+				{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"월별 해설"}]}]}
+				""");
+		var april = new RealEstateMonthlyMetricDto();
+		april.setContractMonth(LocalDate.parse("2026-04-01"));
+		april.setTradeCount(603L);
+		april.setTradeCountChange(247L);
+		april.setPriceSampleCount(603L);
+		april.setMedianPricePerSquareMeter(new BigDecimal("1295.43"));
+		var may = analysisMonth("2026-05-01", 567, "1296.56");
+		var august = analysisMonth("2026-08-01", 261, "1330.46");
+		var september = new RealEstateMonthlyMetricDto();
+		september.setContractMonth(LocalDate.parse("2026-09-01"));
+		september.setTradeCount(258L);
+		september.setTradeCountChange(-3L);
+		september.setPriceSampleCount(258L);
+		september.setMedianPricePerSquareMeter(new BigDecimal("1528.52"));
+		september.setMedianPriceChange(new BigDecimal("198.06"));
+		var provisional = new RealEstateMonthlyMetricDto();
+		provisional.setContractMonth(LocalDate.parse("2026-10-01"));
+		provisional.setTradeCount(1000L);
+		provisional.setProvisional(true);
+		var missing = new RealEstateMonthlyMetricDto();
+		missing.setContractMonth(LocalDate.parse("2026-11-01"));
+		var summary = new RealEstateAnalysisSummaryDto(new RealEstateAnalysisSearchDto(),
+				List.of(april, may, august, september, provisional, missing), "summary-key");
+
+		assertEquals("월별 해설", openAiAnalysisClient.explainRealEstate(summary));
+
+		var captor = ArgumentCaptor.forClass(HttpRequest.class);
+		verify(httpClient).send(captor.capture(), any());
+		JsonNode body = objectMapper.readTree(readRequestBody(captor.getValue()));
+		assertFalse(body.has("tools"));
+		assertFalse(body.path("store").asBoolean());
+		JsonNode evidence = objectMapper.readTree(body.path("input").asText());
+		assertFalse(evidence.has("summaryKey"));
+		assertFalse(evidence.has("months"));
+		assertFalse(evidence.has("filters"));
+		assertEquals(603, evidence.path("비교 가능한 월 중 최다 거래").path("거래 건수").asInt());
+		assertEquals(-3, evidence.path("전월 가격 중앙값 변화 폭이 가장 큰 달").path("전월 대비 거래 건수 변화").asInt());
+		assertEquals(198.06, evidence.path("전월 가격 중앙값 변화 폭이 가장 큰 달")
+				.path("전월 대비 ㎡당 가격 중앙값 변화").asDouble());
+		assertEquals(1, evidence.path("잠정 월 수").asInt());
+		assertEquals(1, evidence.path("미확인 월 수").asInt());
+		JsonNode periods = evidence.path("같은 길이의 두 구간 비교");
+		assertEquals(1170, periods.path("앞 구간").path("거래 건수 합계").asInt());
+		assertEquals(519, periods.path("뒤 구간").path("거래 건수 합계").asInt());
+		assertEquals(1429.49, periods.path("뒤 구간").path("㎡당 월별 가격 중앙값의 평균").asDouble());
+		JsonNode series = evidence.path("월별 흐름");
+		assertEquals(6, series.size());
+		assertEquals("잠정", series.path(4).path("상태").asText());
+		assertFalse(series.path(4).has("거래 건수"));
+		assertEquals("미확인", series.path(5).path("상태").asText());
+
+		august.setPriceSampleCount(9L);
+		openAiAnalysisClient.explainRealEstate(summary);
+		var retryCaptor = ArgumentCaptor.forClass(HttpRequest.class);
+		verify(httpClient, times(2)).send(retryCaptor.capture(), any());
+		JsonNode retryBody = objectMapper.readTree(readRequestBody(retryCaptor.getAllValues().get(1)));
+		JsonNode retryEvidence = objectMapper.readTree(retryBody.path("input").asText());
+		assertFalse(retryEvidence.path("같은 길이의 두 구간 비교").path("뒤 구간").has("㎡당 월별 가격 중앙값의 평균"));
+		assertFalse(retryEvidence.path("월별 흐름").path(2).has("㎡당 가격 중앙값"));
+	}
+
+	private RealEstateMonthlyMetricDto analysisMonth(String month, long count, String price) {
+		var result = new RealEstateMonthlyMetricDto();
+		result.setContractMonth(LocalDate.parse(month));
+		result.setTradeCount(count);
+		result.setPriceSampleCount(count);
+		result.setMedianPricePerSquareMeter(new BigDecimal(price));
+		return result;
 	}
 
 	@Test

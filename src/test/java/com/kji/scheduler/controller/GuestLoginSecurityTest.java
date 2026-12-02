@@ -48,6 +48,7 @@ import com.kji.scheduler.service.ExternalApiExecutionLogService;
 import com.kji.scheduler.service.ExternalApiExecutionService;
 import com.kji.scheduler.service.ExternalApiService;
 import com.kji.scheduler.service.RawDataService;
+import com.kji.scheduler.service.RealEstateAnalysisService;
 import com.kji.scheduler.service.SchedulerInfoService;
 import com.kji.scheduler.service.TransformAutoConfigService;
 
@@ -55,7 +56,7 @@ import jakarta.servlet.http.Cookie;
 
 @WebMvcTest(controllers = {AuthController.class, DashboardController.class, DynamicJobController.class,
 		RawDataController.class, SchedulerInfoController.class, ExternalApiController.class,
-		TransformAutoConfigController.class},
+		TransformAutoConfigController.class, RealEstateAnalysisController.class},
 		properties = "app.security.guest-login-enabled=true")
 @Import({SecurityConfig.class, GuestLoginService.class})
 @MockitoBean(types = {ExternalApiExecutionLogService.class, ExternalApiExecutionService.class})
@@ -80,6 +81,8 @@ class GuestLoginSecurityTest {
 	private ExternalApiCallLogService externalApiCallLogService;
 	@MockitoBean
 	private TransformAutoConfigService transformAutoConfigService;
+	@MockitoBean
+	private RealEstateAnalysisService realEstateAnalysisService;
 	@MockitoBean
 	private UserDetailsService userDetailsService;
 	@MockitoSpyBean
@@ -154,6 +157,9 @@ class GuestLoginSecurityTest {
 				.andExpect(status().isForbidden());
 		mvc.perform(withCsrf(post("/analysis-load/add"), guestToken).session(session)).andExpect(status().isForbidden());
 		mvc.perform(withCsrf(post("/ai-analysis/execute"), guestToken).session(session)).andExpect(status().isForbidden());
+		mvc.perform(get("/ai-analysis/real-estate/summary").session(session)).andExpect(status().isOk());
+		mvc.perform(withCsrf(post("/ai-analysis/real-estate/explain"), guestToken).session(session))
+				.andExpect(status().isForbidden());
 		mvc.perform(withCsrf(put("/transform-auto-config/update"), guestToken).session(session)).andExpect(status().isForbidden());
 		mvc.perform(withCsrf(post("/auth/guest-login"), guestToken).session(session)).andExpect(status().isOk());
 		assertEquals(guestSessionId, session.getId());
