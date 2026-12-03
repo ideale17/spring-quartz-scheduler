@@ -1,6 +1,7 @@
 package com.kji.scheduler.service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
@@ -9,6 +10,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
@@ -18,6 +20,8 @@ import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.kji.scheduler.dto.RealEstateAnalysisSearchDto;
 import com.kji.scheduler.dto.RealEstateAnalysisSummaryDto;
 import com.kji.scheduler.dto.RealEstateMonthlyMetricDto;
@@ -26,6 +30,20 @@ import com.kji.scheduler.mapper.RealEstateAnalysisMapper;
 @Service
 public class RealEstateAnalysisService {
 	
+	private static final String EXPLANATION_INSTRUCTIONS = """
+		아파트 매매 차트를 이미 본 사용자를 위해 수치에서 드러나는 흐름을 한국어로 해설한다.
+		첫 줄에 기간 전체에서 관찰한 특징을 요약한다. 이후 '거래량 흐름', '가격 흐름', '함께 읽을 점'을
+		근거가 있는 항목 중심으로 풀어 쓴다. 제목과 본문은 줄바꿈으로 구분하고 마크다운 기호는 사용하지 않는다.
+		앞뒤 같은 길이의 구간 비교가 있으면 그 값을 활용하고, 월별 시계열에서 변곡점 전후의 흐름과
+		증가·감소가 이어졌는지 또는 특정 월에 집중됐는지 설명한다. 극값 하나만 나열하지 않는다.
+		거래량과 가격이 같은 방향으로 움직였는지, 방향이 엇갈렸는지 수치 근거가 있는 경우 짚는다.
+		두 구간의 가격은 '월별 중앙값의 평균'이다. 개별 거래를 합친 구간 중앙값으로 표현하지 않는다.
+		가격 단위는 만원/㎡다. 전월 대비는 제공된 변화량만 사용한다. 잠정·미확인 월은 추세 비교에서 제외하고,
+		자료가 충분한 기간과 해석 한계를 밝혀라. 관측 가격은 거래된 단지나 면적의 구성에 따라 달라질 수 있다.
+		근거가 제한되면 가능한 범위에서 짧게 쓰고, 월별 목록·입력 필드명·수집 시각을 반복하지 않는다.
+		지역명, 변동 원인, 전망을 추정하지 않는다. 비교에 쓸 숫자는 입력에서 확인한 값만 제시한다.
+		""";
+
 	private final RealEstateAnalysisMapper mapper;
 	private final ObjectMapper objectMapper;
 	private final OpenAiAnalysisClient aiClient;
@@ -132,11 +150,162 @@ public class RealEstateAnalysisService {
 	 */
 	public Map<String, String> explain(RealEstateAnalysisSummaryDto summary) {
 		
+		// 1. 해설에 사용할 적재 데이터가 있는지 확인한다.
 		if (summary.getMonths().stream().noneMatch(month -> month.getTradeCount() != null)) {
 			throw new IllegalArgumentException("조회 조건에 해당하는 적재 데이터가 없습니다.");
 		}
 		
-		return Map.of("answer", aiClient.explainRealEstate(summary), "model", aiClient.getModel());
+		// 2. 화면과 같은 월별 집계에서 해설 근거를 생성한다.
+		String input;
+		
+		try {
+			input = objectMapper.writeValueAsString(buildRealEstateEvidence(summary));
+		} catch (JsonProcessingException e) {
+			throw new IllegalStateException("실거래 집계 데이터를 처리하지 못했습니다.", e);
+		}
+		
+		// 3. 준비된 근거와 지시문으로 AI 해설을 생성한다.
+		return Map.of("answer", aiClient.generateText(EXPLANATION_INSTRUCTIONS, input), "model", aiClient.getModel());
+		
+	}
+	
+	/**
+	 * 월별 시계열, 비교 구간 및 주요 변화가 담긴 해설 근거를 구성한다.
+	 *
+	 * @param summary 조회된 계약월별 실거래 집계
+	 * @return AI 해설 요청에 전달할 근거 객체
+	 */
+	private ObjectNode buildRealEstateEvidence(RealEstateAnalysisSummaryDto summary) {
+		
+		var months = summary.getMonths();
+		var comparableMonths = months.stream()
+				.filter(month -> month.getTradeCount() != null && !month.isProvisional())
+				.toList();
+		ObjectNode evidence = objectMapper.createObjectNode();
+		evidence.put("잠정 월 수", months.stream().filter(RealEstateMonthlyMetricDto::isProvisional).count());
+		evidence.put("미확인 월 수", months.stream().filter(month -> month.getTradeCount() == null).count());
+		evidence.put("비잠정 거래 0건 월 수", comparableMonths.stream().filter(month -> month.getTradeCount() == 0).count());
+		ArrayNode series = evidence.putArray("월별 흐름");
+		
+		for (var month : months) {
+			
+			ObjectNode point = series.addObject();
+			if (month.getTradeCount() == null || month.isProvisional()) {
+				point.put("계약월", YearMonth.from(month.getContractMonth()).toString());
+				point.put("상태", month.isProvisional() ? "잠정" : "미확인");
+				continue;
+			}
+			
+			addRealEstateEvidence(point, month);
+			
+		}
+		
+		addPeriodComparison(evidence, comparableMonths);
+		
+		comparableMonths.stream()
+				.filter(month -> month.getTradeCount() > 0)
+				.max(Comparator.comparing(RealEstateMonthlyMetricDto::getTradeCount))
+				.ifPresent(month -> addRealEstateEvidence(evidence.putObject("비교 가능한 월 중 최다 거래"), month));
+		
+		comparableMonths.stream()
+				.filter(this::hasPriceSample)
+				.filter(month -> month.getMedianPriceChange() != null && month.getMedianPriceChange().signum() != 0)
+				.max(Comparator.comparing(month -> month.getMedianPriceChange().abs()))
+				.ifPresent(month -> addRealEstateEvidence(evidence.putObject("전월 가격 중앙값 변화 폭이 가장 큰 달"), month));
+		
+		return evidence;
+		
+	}
+	
+	/**
+	 * 계약월의 거래량과 비교에 사용할 수 있는 가격 지표를 근거에 추가한다.
+	 *
+	 * @param evidence 월별 지표를 추가할 근거 객체
+	 * @param month 해설에 사용할 계약월의 지표
+	 */
+	private void addRealEstateEvidence(ObjectNode evidence, RealEstateMonthlyMetricDto month) {
+		
+		evidence.put("계약월", YearMonth.from(month.getContractMonth()).toString());
+		evidence.put("거래 건수", month.getTradeCount());
+		
+		if (month.getTradeCountChange() != null) {
+			evidence.put("전월 대비 거래 건수 변화", month.getTradeCountChange());
+		}
+		
+		if (month.getPriceSampleCount() != null) {
+			evidence.put("가격 표본 수", month.getPriceSampleCount());
+		}
+		
+		if (hasPriceSample(month)) {
+			evidence.put("㎡당 가격 중앙값", month.getMedianPricePerSquareMeter());
+			if (month.getMedianPriceChange() != null) {
+				evidence.put("전월 대비 ㎡당 가격 중앙값 변화", month.getMedianPriceChange());
+			}
+		}
+		
+	}
+	
+	/**
+	 * 앞뒤에서 같은 길이의 연속 구간을 골라 비교 근거를 추가한다.
+	 *
+	 * @param evidence 구간 지표를 추가할 근거 객체
+	 * @param months 계약월 순으로 정렬한 비교 가능 월 목록
+	 */
+	private void addPeriodComparison(ObjectNode evidence, List<RealEstateMonthlyMetricDto> months) {
+		
+		int window = Math.min(3, months.size() / 2);
+		
+		if (window < 2) {
+			return;
+		}
+		
+		var earlier = months.subList(0, window);
+		var later = months.subList(months.size() - window, months.size());
+		
+		if (!isConsecutive(earlier) || !isConsecutive(later)) {
+			return;
+		}
+		
+		boolean comparePrices = earlier.stream().allMatch(this::hasPriceSample)
+				&& later.stream().allMatch(this::hasPriceSample);
+		ObjectNode periods = evidence.putObject("같은 길이의 두 구간 비교");
+		addPeriodMetrics(periods.putObject("앞 구간"), earlier, comparePrices);
+		addPeriodMetrics(periods.putObject("뒤 구간"), later, comparePrices);
+		
+	}
+
+	/**
+	 * 비교 구간의 계약월이 이어져 있는지 확인한다.
+	 *
+	 * @param months 계약월 순으로 정렬된 비어 있지 않은 구간
+	 * @return 첫 달부터 마지막 달까지 빠진 계약월이 없으면 true
+	 */
+	private boolean isConsecutive(List<RealEstateMonthlyMetricDto> months) {
+		
+		var start = YearMonth.from(months.get(0).getContractMonth());
+		var end = YearMonth.from(months.get(months.size() - 1).getContractMonth());
+		
+		return start.plusMonths(months.size() - 1L).equals(end);
+	}
+	
+	/**
+	 * 구간의 계약월 범위와 거래 합계를 추가하고 조건에 따라 월별 가격 중앙값의 평균을 계산한다.
+	 *
+	 * @param period 구간 지표를 추가할 근거 객체
+	 * @param months 계산할 계약월 목록
+	 * @param comparePrices 가격 중앙값의 평균을 추가할지 여부
+	 */
+	private void addPeriodMetrics(ObjectNode period, List<RealEstateMonthlyMetricDto> months, boolean comparePrices) {
+		
+		period.put("시작월", YearMonth.from(months.get(0).getContractMonth()).toString());
+		period.put("종료월", YearMonth.from(months.get(months.size() - 1).getContractMonth()).toString());
+		period.put("거래 건수 합계", months.stream().mapToLong(RealEstateMonthlyMetricDto::getTradeCount).sum());
+		
+		if (comparePrices) {
+			BigDecimal total = months.stream().map(RealEstateMonthlyMetricDto::getMedianPricePerSquareMeter)
+					.reduce(BigDecimal.ZERO, BigDecimal::add);
+			period.put("㎡당 월별 가격 중앙값의 평균", total.divide(BigDecimal.valueOf(months.size()), 2, RoundingMode.HALF_UP));
+		}
 		
 	}
 	
@@ -192,13 +361,24 @@ public class RealEstateAnalysisService {
 	 */
 	private String createSummaryKey(RealEstateAnalysisSearchDto filters, List<RealEstateMonthlyMetricDto> months) {
 		
-		try {
-			byte[] data = objectMapper.writeValueAsBytes(List.of(filters, months));
-			return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
-		} catch (JsonProcessingException | NoSuchAlgorithmException e) {
-			throw new IllegalStateException("집계 기준을 생성하지 못했습니다.", e);
-		}
-		
+	    try {
+	    	
+	        // 1. 조회 조건과 월별 집계 데이터를 직렬화한다.
+	        byte[] data = objectMapper.writeValueAsBytes(List.of(filters, months));
+	        
+	        // 2. SHA-256 해시 알고리즘을 생성한다.
+	        MessageDigest messageDigest = MessageDigest.getInstance("SHA-256");
+	        
+	        // 3. 집계 데이터의 해시값을 생성한다.
+	        byte[] hash = messageDigest.digest(data);
+	        
+	        // 4. 해시값을 16진수 문자열로 변환한다.
+	        return HexFormat.of().formatHex(hash);
+	        
+	    } catch (JsonProcessingException | NoSuchAlgorithmException e) {
+	        throw new IllegalStateException("집계 기준을 생성하지 못했습니다.", e);
+	    }
+	    
 	}
 	
 }

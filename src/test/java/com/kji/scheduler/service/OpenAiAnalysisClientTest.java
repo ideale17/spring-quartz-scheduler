@@ -67,7 +67,7 @@ class OpenAiAnalysisClientTest {
 	}
 
 	@Test
-	void explainsTrendsAndPeriodsWithoutComparingProvisionalMonths() throws Exception {
+	void sendsRealEstateExplanationWithExistingRequestOptionsAndEvidence() throws Exception {
 		mockResponses("""
 				{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"월별 해설"}]}]}
 				""");
@@ -78,6 +78,8 @@ class OpenAiAnalysisClientTest {
 		april.setPriceSampleCount(603L);
 		april.setMedianPricePerSquareMeter(new BigDecimal("1295.43"));
 		var may = analysisMonth("2026-05-01", 567, "1296.56");
+		var zero = analysisMonth("2026-06-01", 0, "0");
+		zero.setMedianPricePerSquareMeter(null);
 		var august = analysisMonth("2026-08-01", 261, "1330.46");
 		var september = new RealEstateMonthlyMetricDto();
 		september.setContractMonth(LocalDate.parse("2026-09-01"));
@@ -93,15 +95,22 @@ class OpenAiAnalysisClientTest {
 		var missing = new RealEstateMonthlyMetricDto();
 		missing.setContractMonth(LocalDate.parse("2026-11-01"));
 		var summary = new RealEstateAnalysisSummaryDto(new RealEstateAnalysisSearchDto(),
-				List.of(april, may, august, september, provisional, missing), "summary-key");
+				List.of(april, may, zero, august, september, provisional, missing), "summary-key");
 
-		assertEquals("월별 해설", openAiAnalysisClient.explainRealEstate(summary));
+		var service = new RealEstateAnalysisService(null, objectMapper, openAiAnalysisClient);
+		var explanation = service.explain(summary);
+		assertEquals("월별 해설", explanation.get("answer"));
+		assertEquals(openAiAnalysisClient.getModel(), explanation.get("model"));
 
 		var captor = ArgumentCaptor.forClass(HttpRequest.class);
 		verify(httpClient).send(captor.capture(), any());
 		JsonNode body = objectMapper.readTree(readRequestBody(captor.getValue()));
 		assertFalse(body.has("tools"));
-		assertFalse(body.path("store").asBoolean());
+		assertFalse(body.path("store").asBoolean(true));
+		assertEquals(openAiAnalysisClient.getModel(), body.path("model").asText());
+		assertEquals(4600, body.path("max_output_tokens").asInt());
+		assertEquals("low", body.path("reasoning").path("effort").asText());
+		assertTrue(body.path("instructions").asText().contains("두 구간의 가격은 '월별 중앙값의 평균'이다."));
 		JsonNode evidence = objectMapper.readTree(body.path("input").asText());
 		assertFalse(evidence.has("summaryKey"));
 		assertFalse(evidence.has("months"));
@@ -117,19 +126,27 @@ class OpenAiAnalysisClientTest {
 		assertEquals(519, periods.path("뒤 구간").path("거래 건수 합계").asInt());
 		assertEquals(1429.49, periods.path("뒤 구간").path("㎡당 월별 가격 중앙값의 평균").asDouble());
 		JsonNode series = evidence.path("월별 흐름");
-		assertEquals(6, series.size());
-		assertEquals("잠정", series.path(4).path("상태").asText());
-		assertFalse(series.path(4).has("거래 건수"));
-		assertEquals("미확인", series.path(5).path("상태").asText());
+		assertEquals(7, series.size());
+		assertEquals(1, evidence.path("비잠정 거래 0건 월 수").asInt());
+		assertTrue(series.path(2).path("거래 건수").isIntegralNumber());
+		assertEquals(0, series.path(2).path("거래 건수").asInt());
+		assertEquals("잠정", series.path(5).path("상태").asText());
+		assertFalse(series.path(5).has("거래 건수"));
+		assertEquals("미확인", series.path(6).path("상태").asText());
 
 		august.setPriceSampleCount(9L);
-		openAiAnalysisClient.explainRealEstate(summary);
+		service.explain(summary);
+		may.setTradeCount(null);
+		service.explain(summary);
 		var retryCaptor = ArgumentCaptor.forClass(HttpRequest.class);
-		verify(httpClient, times(2)).send(retryCaptor.capture(), any());
+		verify(httpClient, times(3)).send(retryCaptor.capture(), any());
 		JsonNode retryBody = objectMapper.readTree(readRequestBody(retryCaptor.getAllValues().get(1)));
 		JsonNode retryEvidence = objectMapper.readTree(retryBody.path("input").asText());
 		assertFalse(retryEvidence.path("같은 길이의 두 구간 비교").path("뒤 구간").has("㎡당 월별 가격 중앙값의 평균"));
-		assertFalse(retryEvidence.path("월별 흐름").path(2).has("㎡당 가격 중앙값"));
+		assertFalse(retryEvidence.path("월별 흐름").path(3).has("㎡당 가격 중앙값"));
+		JsonNode gappedBody = objectMapper.readTree(readRequestBody(retryCaptor.getAllValues().get(2)));
+		JsonNode gappedEvidence = objectMapper.readTree(gappedBody.path("input").asText());
+		assertFalse(gappedEvidence.has("같은 길이의 두 구간 비교"));
 	}
 
 	private RealEstateMonthlyMetricDto analysisMonth(String month, long count, String price) {
