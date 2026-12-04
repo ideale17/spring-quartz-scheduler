@@ -177,8 +177,8 @@ public class RealEstateAnalysisService {
 	 */
 	private ObjectNode buildRealEstateEvidence(RealEstateAnalysisSummaryDto summary) {
 		
-		var months = summary.getMonths();
-		var comparableMonths = months.stream()
+		List<RealEstateMonthlyMetricDto> months = summary.getMonths();
+		List<RealEstateMonthlyMetricDto> comparableMonths = months.stream()
 				.filter(month -> month.getTradeCount() != null && !month.isProvisional())
 				.toList();
 		ObjectNode evidence = objectMapper.createObjectNode();
@@ -187,7 +187,7 @@ public class RealEstateAnalysisService {
 		evidence.put("비잠정 거래 0건 월 수", comparableMonths.stream().filter(month -> month.getTradeCount() == 0).count());
 		ArrayNode series = evidence.putArray("월별 흐름");
 		
-		for (var month : months) {
+		for (RealEstateMonthlyMetricDto month : months) {
 			
 			ObjectNode point = series.addObject();
 			if (month.getTradeCount() == null || month.isProvisional()) {
@@ -259,8 +259,8 @@ public class RealEstateAnalysisService {
 			return;
 		}
 		
-		var earlier = months.subList(0, window);
-		var later = months.subList(months.size() - window, months.size());
+		List<RealEstateMonthlyMetricDto> earlier = months.subList(0, window);
+		List<RealEstateMonthlyMetricDto> later = months.subList(months.size() - window, months.size());
 		
 		if (!isConsecutive(earlier) || !isConsecutive(later)) {
 			return;
@@ -282,8 +282,8 @@ public class RealEstateAnalysisService {
 	 */
 	private boolean isConsecutive(List<RealEstateMonthlyMetricDto> months) {
 		
-		var start = YearMonth.from(months.get(0).getContractMonth());
-		var end = YearMonth.from(months.get(months.size() - 1).getContractMonth());
+		YearMonth start = YearMonth.from(months.get(0).getContractMonth());
+		YearMonth end = YearMonth.from(months.get(months.size() - 1).getContractMonth());
 		
 		return start.plusMonths(months.size() - 1L).equals(end);
 	}
