@@ -108,6 +108,64 @@
 	     ORDER BY T.CREATED_AT DESC,
 	              T.TRANSFORM_TASK_ID DESC
 	</select>
+
+	<!-- 가공 실행 이력 목록과 전체 건수에 동일한 조회 조건을 적용한다. -->
+	<sql id="transformExecutionHistoryConditions">
+	    <where>
+	        <if test="searchDto.status != null">
+	            AND T.STATUS = #{searchDto.status}
+	        </if>
+	        <if test="searchDto.externalApiId != null">
+	            AND D.EXTERNAL_API_ID = #{searchDto.externalApiId}
+	        </if>
+	        <if test="searchDto.rawDataId != null">
+	            AND T.RAW_DATA_ID = #{searchDto.rawDataId}
+	        </if>
+	    </where>
+	</sql>
+	
+	<!-- 가공 실행 이력 목록을 조회한다. -->
+	<select id="findTransformExecutionHistory" resultType="com.kji.scheduler.dto.TransformExecutionHistoryDto">
+	    SELECT T.TRANSFORM_TASK_ID,
+	           T.RAW_DATA_ID,
+	           A.API_NAME,
+	           U.RULE_NAME,
+	           V.VERSION_NO,
+	           T.STATUS,
+	           T.ERROR_MESSAGE,
+	           T.CREATED_AT,
+	           T.STARTED_AT,
+	           T.FINISHED_AT,
+	           COALESCE(T.FINISHED_AT, T.STARTED_AT, T.CREATED_AT) AS ACTIVITY_AT
+	      FROM SCHED_TRANSFORM_TASK T
+	     INNER JOIN SCHED_COLLECT_RAW_DATA D
+	        ON T.RAW_DATA_ID = D.RAW_DATA_ID
+	     INNER JOIN SCHED_EXTERNAL_API A
+	        ON D.EXTERNAL_API_ID = A.EXTERNAL_API_ID
+	     INNER JOIN SCHED_TRANSFORM_RULE_VERSION V
+	        ON T.TRANSFORM_RULE_VERSION_ID = V.TRANSFORM_RULE_VERSION_ID
+	     INNER JOIN SCHED_TRANSFORM_RULE U
+	        ON V.TRANSFORM_RULE_ID = U.TRANSFORM_RULE_ID
+	    <include refid="transformExecutionHistoryConditions" />
+	     ORDER BY ACTIVITY_AT DESC, T.TRANSFORM_TASK_ID DESC
+	     OFFSET #{searchDto.offset} ROWS
+	     FETCH NEXT #{searchDto.size} ROWS ONLY
+	</select>
+	
+	<!-- 가공 실행 이력 건을 조회한다. -->
+	<select id="countTransformExecutionHistory" resultType="long">
+	    SELECT COUNT(*)
+	      FROM SCHED_TRANSFORM_TASK T
+	     INNER JOIN SCHED_COLLECT_RAW_DATA D
+	        ON T.RAW_DATA_ID = D.RAW_DATA_ID
+	     INNER JOIN SCHED_EXTERNAL_API A
+	        ON D.EXTERNAL_API_ID = A.EXTERNAL_API_ID
+	     INNER JOIN SCHED_TRANSFORM_RULE_VERSION V
+	        ON T.TRANSFORM_RULE_VERSION_ID = V.TRANSFORM_RULE_VERSION_ID
+	     INNER JOIN SCHED_TRANSFORM_RULE U
+	        ON V.TRANSFORM_RULE_ID = U.TRANSFORM_RULE_ID
+	    <include refid="transformExecutionHistoryConditions" />
+	</select>
 	
 	<!-- 동일 Raw Data와 현재 규칙 버전의 중복 가공 작업 검사 -->
 	<select id="countDuplicateTransformTask" resultType="long">

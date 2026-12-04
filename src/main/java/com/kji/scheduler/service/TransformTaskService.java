@@ -10,6 +10,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.kji.scheduler.dto.RawDataDetailDto;
+import com.kji.scheduler.dto.TransformExecutionHistoryDto;
+import com.kji.scheduler.dto.TransformExecutionHistoryPageDto;
+import com.kji.scheduler.dto.TransformExecutionHistorySearchDto;
 import com.kji.scheduler.dto.TransformRuleRequestDto;
 import com.kji.scheduler.dto.TransformTaskDto;
 import com.kji.scheduler.dto.TransformTaskHistoryDto;
@@ -18,6 +21,7 @@ import com.kji.scheduler.mapper.TransformTaskMapper;
 
 @Service
 public class TransformTaskService {
+	private static final Set<String> EXECUTION_STATUSES = Set.of("PENDING", "RUNNING", "SUCCESS", "FAILED");
 	
 	private final TransformTaskMapper mapper;
 	private final RawDataService rawDataService;
@@ -150,6 +154,45 @@ public class TransformTaskService {
 		
 		// 2. Raw Data의 가공 작업 이력을 조회한다.
 		return mapper.findTransformTaskHistory(rawDataId);
+	}
+
+	/**
+	 * 검색조건에 맞는 가공 실행 이력과 전체 건수를 조회한다.
+	 *
+	 * @param searchDto 가공 실행 이력 검색조건 및 페이징 정보
+	 * @return 가공 실행 이력과 페이징 정보
+	 * @throws IllegalArgumentException 검색조건이나 페이징 값이 올바르지 않은 경우
+	 */
+	@Transactional(readOnly = true)
+	public TransformExecutionHistoryPageDto getTransformExecutionHistory(TransformExecutionHistorySearchDto searchDto) {
+		
+		// 1. 검색조건과 페이징 값을 검증한다.
+		if (searchDto == null) {
+			throw new IllegalArgumentException("가공 실행 이력 검색조건이 없습니다.");
+		}
+		
+		if (searchDto.getStatus() != null && !EXECUTION_STATUSES.contains(searchDto.getStatus())) {
+			throw new IllegalArgumentException("가공 작업 상태가 올바르지 않습니다.");
+		}
+		
+		if (searchDto.getExternalApiId() != null && searchDto.getExternalApiId() < 1) {
+			throw new IllegalArgumentException("External API 식별자가 올바르지 않습니다.");
+		}
+		
+		if (searchDto.getRawDataId() != null && searchDto.getRawDataId() < 1) {
+			throw new IllegalArgumentException("Raw Data 식별자가 올바르지 않습니다.");
+		}
+		
+		if (searchDto.getPage() < 1 || searchDto.getSize() < 1 || searchDto.getSize() > 100) {
+			throw new IllegalArgumentException("페이지 번호는 1 이상, 페이지당 조회 건수는 1~100 사이여야 합니다.");
+		}
+		
+		// 2. 같은 검색조건으로 목록과 전체 건수를 조회한다.
+		List<TransformExecutionHistoryDto> content = mapper.findTransformExecutionHistory(searchDto);
+		long totalCount = mapper.countTransformExecutionHistory(searchDto);
+		
+		return new TransformExecutionHistoryPageDto(content, totalCount, searchDto.getPage(), searchDto.getSize());
+		
 	}
 	
 }

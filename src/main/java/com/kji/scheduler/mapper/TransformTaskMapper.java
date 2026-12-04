@@ -5,6 +5,8 @@ import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import com.kji.scheduler.dto.TransformExecutionHistoryDto;
+import com.kji.scheduler.dto.TransformExecutionHistorySearchDto;
 import com.kji.scheduler.dto.TransformTaskDto;
 import com.kji.scheduler.dto.TransformTaskHistoryDto;
 
@@ -41,6 +43,16 @@ public interface TransformTaskMapper {
 	 * @return 가공 작업 이력 목록
 	 */
 	List<TransformTaskHistoryDto> findTransformTaskHistory(@Param("rawDataId") Long rawDataId);
+
+	/**
+	 * 검색조건에 맞는 가공 실행 이력을 페이징 조회한다.
+	 */
+	List<TransformExecutionHistoryDto> findTransformExecutionHistory(@Param("searchDto") TransformExecutionHistorySearchDto searchDto);
+
+	/**
+	 * 같은 검색조건에 해당하는 가공 작업의 전체 건수를 조회한다.
+	 */
+	long countTransformExecutionHistory(@Param("searchDto") TransformExecutionHistorySearchDto searchDto);
 	
 	/**
 	 * 동일한 Raw Data와 규칙 버전의 중복 작업 건수를 조회한다.

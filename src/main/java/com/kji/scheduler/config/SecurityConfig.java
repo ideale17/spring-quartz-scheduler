@@ -42,7 +42,7 @@ public class SecurityConfig {
 			"/external-api/call-history", "/external-api/call-history/detail", "/external-api/call-history/attempt-detail",
 			"/transform-auto-config/list", "/raw-data/list", "/raw-data/detail",
 			"/transform-rule/list", "/transform-rule/detail", "/transform-rule/versions",
-			"/transform-rule/version/detail", "/transform-task/history",
+			"/transform-rule/version/detail", "/transform-task/history", "/transform-task/history/list",
 			"/transform-result/list", "/transform-result/detail",
 			"/analysis-model/list", "/analysis-model/detail", "/analysis-model/versions",
 			"/analysis-model/version/detail", "/analysis-load/list", "/analysis-load/results",
