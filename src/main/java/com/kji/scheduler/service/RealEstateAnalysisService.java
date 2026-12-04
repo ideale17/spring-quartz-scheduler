@@ -19,21 +19,27 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.kji.scheduler.dto.RealEstateAnalysisSearchDto;
 import com.kji.scheduler.dto.RealEstateAnalysisSummaryDto;
+import com.kji.scheduler.dto.RealEstateExplainResponseDto;
 import com.kji.scheduler.dto.RealEstateMonthlyMetricDto;
 import com.kji.scheduler.mapper.RealEstateAnalysisMapper;
 
 @Service
 public class RealEstateAnalysisService {
 	
+	private static final List<String> EXPLANATION_FIELDS = List.of(
+			"summary", "tradeVolumeTrend", "priceTrend", "combinedInterpretation", "limitations");
+
 	private static final String EXPLANATION_INSTRUCTIONS = """
 		아파트 매매 차트를 이미 본 사용자를 위해 수치에서 드러나는 흐름을 한국어로 해설한다.
-		첫 줄에 기간 전체에서 관찰한 특징을 요약한다. 이후 '거래량 흐름', '가격 흐름', '함께 읽을 점'을
-		근거가 있는 항목 중심으로 풀어 쓴다. 제목과 본문은 줄바꿈으로 구분하고 마크다운 기호는 사용하지 않는다.
+		summary에는 기간 전체의 특징, tradeVolumeTrend에는 거래량 흐름, priceTrend에는 가격 흐름,
+		combinedInterpretation에는 두 지표를 함께 읽을 점, limitations에는 해석 한계를 쓴다.
+		각 항목에는 본문만 작성하고 제목이나 마크다운 기호를 넣지 않는다. 근거가 부족한 항목은 그 이유를 짧게 밝힌다.
 		앞뒤 같은 길이의 구간 비교가 있으면 그 값을 활용하고, 월별 시계열에서 변곡점 전후의 흐름과
 		증가·감소가 이어졌는지 또는 특정 월에 집중됐는지 설명한다. 극값 하나만 나열하지 않는다.
 		거래량과 가격이 같은 방향으로 움직였는지, 방향이 엇갈렸는지 수치 근거가 있는 경우 짚는다.
@@ -148,25 +154,92 @@ public class RealEstateAnalysisService {
 	 * @throws IllegalArgumentException 집계할 적재 데이터가 없는 경우
 	 * @throws IllegalStateException AI 해설을 생성하지 못한 경우
 	 */
-	public Map<String, String> explain(RealEstateAnalysisSummaryDto summary) {
+	public RealEstateExplainResponseDto explain(RealEstateAnalysisSummaryDto summary) {
 		
-		// 1. 해설에 사용할 적재 데이터가 있는지 확인한다.
-		if (summary.getMonths().stream().noneMatch(month -> month.getTradeCount() != null)) {
+		// 1. 적재된 거래 데이터가 존재하는지 확인한다.
+		boolean hasTradeData = summary.getMonths().stream().anyMatch(month -> month.getTradeCount() != null);
+		
+		if (!hasTradeData) {
 			throw new IllegalArgumentException("조회 조건에 해당하는 적재 데이터가 없습니다.");
 		}
 		
-		// 2. 화면과 같은 월별 집계에서 해설 근거를 생성한다.
 		String input;
 		
 		try {
+			// 2. 화면과 같은 월별 집계에서 해설 근거를 생성한다.
 			input = objectMapper.writeValueAsString(buildRealEstateEvidence(summary));
+			
 		} catch (JsonProcessingException e) {
 			throw new IllegalStateException("실거래 집계 데이터를 처리하지 못했습니다.", e);
 		}
 		
-		// 3. 준비된 근거와 지시문으로 AI 해설을 생성한다.
-		return Map.of("answer", aiClient.generateText(EXPLANATION_INSTRUCTIONS, input), "model", aiClient.getModel());
+		// 3. 구조화된 해설을 생성하고 화면에 전달할 문자열로 조합한다.
+		JsonNode explanation = aiClient.generateStructuredOutput(
+				EXPLANATION_INSTRUCTIONS, input, "real_estate_explanation", createExplanationSchema());
 		
+		String answer = formatExplanation(explanation);
+		
+		return new RealEstateExplainResponseDto(answer, aiClient.getModel());
+		
+	}
+	
+	/**
+	 * 실거래 해설 응답에 필요한 항목의 JSON 스키마를 생성한다.
+	 *
+	 * @return 다섯 항목을 필수 문자열로 정의한 JSON 스키마
+	 */
+	private ObjectNode createExplanationSchema() {
+		
+		// 1. 정의한 항목만 포함할 수 있도록 응답 객체의 범위를 제한한다.
+		ObjectNode schema = objectMapper.createObjectNode();
+		
+		schema.put("type", "object");
+		schema.put("additionalProperties", false);
+		
+		// 2. 해설 항목별 문자열 타입과 필수 여부를 지정한다.
+		ObjectNode properties = schema.putObject("properties");
+		ArrayNode required = schema.putArray("required");
+		
+		for (String field : EXPLANATION_FIELDS) {
+			properties.putObject(field).put("type", "string");
+			required.add(field);
+		}
+		
+		return schema;
+		
+	}
+	
+	/**
+	 * 구조화된 해설을 검증하고 기존 화면에 전달할 본문으로 조합한다.
+	 *
+	 * @param explanation OpenAI 응답에서 읽은 해설 JSON
+	 * @return 종합 요약과 항목별 제목 및 본문이 포함된 해설 문자열
+	 * @throws IllegalStateException 응답 구조 또는 필수 항목의 값이 올바르지 않은 경우
+	 */
+	private String formatExplanation(JsonNode explanation) {
+		
+		// 1. 응답 객체의 필드 수와 각 필수 항목의 값을 검증한다.
+		if (!explanation.isObject() || explanation.size() != EXPLANATION_FIELDS.size()) {
+			throw new IllegalStateException("AI 해설의 응답 구조가 올바르지 않습니다.");
+		}
+		
+		for (String field : EXPLANATION_FIELDS) {
+			
+			JsonNode value = explanation.path(field);
+			
+			if (!value.isTextual() || value.textValue().isBlank()) {
+				throw new IllegalStateException("AI 해설에 필요한 항목이 올바르지 않습니다. 항목: " + field);
+			}
+			
+		}
+		
+		// 2. 기존 answer 필드에서 표시할 순서대로 본문을 조합한다.
+		return String.join("\n\n",
+				explanation.path("summary").textValue().strip(),
+				"거래량 흐름\n" + explanation.path("tradeVolumeTrend").textValue().strip(),
+				"가격 흐름\n" + explanation.path("priceTrend").textValue().strip(),
+				"함께 읽을 점\n" + explanation.path("combinedInterpretation").textValue().strip(),
+				"해석 제한\n" + explanation.path("limitations").textValue().strip());
 	}
 	
 	/**
@@ -181,15 +254,19 @@ public class RealEstateAnalysisService {
 		List<RealEstateMonthlyMetricDto> comparableMonths = months.stream()
 				.filter(month -> month.getTradeCount() != null && !month.isProvisional())
 				.toList();
+		
 		ObjectNode evidence = objectMapper.createObjectNode();
+		
 		evidence.put("잠정 월 수", months.stream().filter(RealEstateMonthlyMetricDto::isProvisional).count());
 		evidence.put("미확인 월 수", months.stream().filter(month -> month.getTradeCount() == null).count());
 		evidence.put("비잠정 거래 0건 월 수", comparableMonths.stream().filter(month -> month.getTradeCount() == 0).count());
+		
 		ArrayNode series = evidence.putArray("월별 흐름");
 		
 		for (RealEstateMonthlyMetricDto month : months) {
 			
 			ObjectNode point = series.addObject();
+			
 			if (month.getTradeCount() == null || month.isProvisional()) {
 				point.put("계약월", YearMonth.from(month.getContractMonth()).toString());
 				point.put("상태", month.isProvisional() ? "잠정" : "미확인");

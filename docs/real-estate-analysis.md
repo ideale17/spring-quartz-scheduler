@@ -34,12 +34,12 @@ PostgreSQL 전용 월 목록 생성 함수에 대한 의존을 줄이기 위해,
 
 ## AI 해설
 
-`RealEstateAnalysisService`는 화면과 같은 월별 집계에서 해설 근거를 계산하고 지시문을 구성한다. `OpenAiAnalysisClient`는 이 입력으로 OpenAI를 호출하고 응답에서 해설 본문을 추출한다.
+`RealEstateAnalysisService`는 화면과 같은 월별 집계에서 해설 근거와 지시문을 구성한다. `OpenAiAnalysisClient`는 Responses API의 Structured Outputs로 호출해 JSON을 읽는다. 서비스는 종합 요약, 거래량 흐름, 가격 흐름, 함께 읽을 점, 해석 제한 다섯 항목을 검증하고 기존 `answer` 문자열로 조합한다. 응답 거부, 미완료 또는 형식 오류는 해설 생성 실패로 처리한다.
 
 월별 표와 차트는 SQL 집계 결과를 표시한다. AI 해설에는 월별 시계열, 확인된 월의 주요 변곡점, 비교 가능한 앞뒤 구간의 집계를 전달한다. 앞뒤 구간은 각각 2~3개월의 동일한 길이와 연속된 확인 월을 사용한다. 해당 월 모두 가격 표본이 10건 이상이면 월별 가격 중앙값의 평균도 계산한다. 잠정·미확인 월은 상태만 전달한다. 해설은 거래량과 가격 흐름, 두 지표의 관계, 해석 한계를 설명한다. 해설 호출에 실패해도 표와 차트는 표시한다.
 
 - `GET /ai-analysis/real-estate/summary`는 시군구 코드 `sggCd`와 `YYYY-MM` 형식의 `startMonth`, `endMonth`를 받는다. 시작월과 종료월을 포함해 최대 24개월을 조회한다. 월별 지표와 해설에 사용할 `summaryKey`를 반환한다.
-- `POST /ai-analysis/real-estate/explain`은 집계의 조회 조건을 담은 `filters`와 `summaryKey`를 받는다. 현재 집계와 기준이 달라지면 `409`를 반환한다. 해설 생성 실패는 `503`으로 응답한다.
+- `POST /ai-analysis/real-estate/explain`은 집계의 조회 조건을 담은 `filters`와 `summaryKey`를 받는다. 성공 시 해설 본문 `answer`와 설정된 모델명 `model`을 문자열로 반환한다. 현재 집계와 기준이 달라지면 `409`를 반환한다. 해설 생성 실패는 `503`으로 응답한다.
 - 월별 응답의 `loadedAt`은 마지막 적재일시다. 기존 응답 필드인 `collectedAt`은 호환성을 위해 유지하며 값은 `null`이다.
 
 ## 적재 단계 확인

@@ -26,6 +26,8 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -68,9 +70,11 @@ class OpenAiAnalysisClientTest {
 
 	@Test
 	void sendsRealEstateExplanationWithExistingRequestOptionsAndEvidence() throws Exception {
-		mockResponses("""
-				{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"월별 해설"}]}]}
-				""");
+		mockResponses(structuredResponse("""
+				{"summary":"후반 거래량이 줄었다.","tradeVolumeTrend":"앞 구간은 1170건이다.",
+				"priceTrend":"가격 중앙값의 평균이 올랐다.","combinedInterpretation":"두 지표의 방향이 엇갈렸다.",
+				"limitations":"거래 면적 구성이 달라질 수 있다."}
+				"""));
 		var april = new RealEstateMonthlyMetricDto();
 		april.setContractMonth(LocalDate.parse("2026-04-01"));
 		april.setTradeCount(603L);
@@ -99,8 +103,21 @@ class OpenAiAnalysisClientTest {
 
 		var service = new RealEstateAnalysisService(null, objectMapper, openAiAnalysisClient);
 		var explanation = service.explain(summary);
-		assertEquals("월별 해설", explanation.get("answer"));
-		assertEquals(openAiAnalysisClient.getModel(), explanation.get("model"));
+		assertEquals("""
+				후반 거래량이 줄었다.
+
+				거래량 흐름
+				앞 구간은 1170건이다.
+
+				가격 흐름
+				가격 중앙값의 평균이 올랐다.
+
+				함께 읽을 점
+				두 지표의 방향이 엇갈렸다.
+
+				해석 제한
+				거래 면적 구성이 달라질 수 있다.""", explanation.getAnswer());
+		assertEquals(openAiAnalysisClient.getModel(), explanation.getModel());
 
 		var captor = ArgumentCaptor.forClass(HttpRequest.class);
 		verify(httpClient).send(captor.capture(), any());
@@ -111,6 +128,16 @@ class OpenAiAnalysisClientTest {
 		assertEquals(4600, body.path("max_output_tokens").asInt());
 		assertEquals("low", body.path("reasoning").path("effort").asText());
 		assertTrue(body.path("instructions").asText().contains("두 구간의 가격은 '월별 중앙값의 평균'이다."));
+		JsonNode format = body.path("text").path("format");
+		assertEquals("json_schema", format.path("type").asText());
+		assertEquals("real_estate_explanation", format.path("name").asText());
+		assertTrue(format.path("strict").asBoolean());
+		assertEquals(objectMapper.readTree("""
+				{"type":"object","additionalProperties":false,"properties":{
+				  "summary":{"type":"string"},"tradeVolumeTrend":{"type":"string"},"priceTrend":{"type":"string"},
+				  "combinedInterpretation":{"type":"string"},"limitations":{"type":"string"}},
+				 "required":["summary","tradeVolumeTrend","priceTrend","combinedInterpretation","limitations"]}
+				"""), format.path("schema"));
 		JsonNode evidence = objectMapper.readTree(body.path("input").asText());
 		assertFalse(evidence.has("summaryKey"));
 		assertFalse(evidence.has("months"));
@@ -147,6 +174,34 @@ class OpenAiAnalysisClientTest {
 		JsonNode gappedBody = objectMapper.readTree(readRequestBody(retryCaptor.getAllValues().get(2)));
 		JsonNode gappedEvidence = objectMapper.readTree(gappedBody.path("input").asText());
 		assertFalse(gappedEvidence.has("같은 길이의 두 구간 비교"));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"plain text", "{} {}", "{\"summary\":\"first\",\"summary\":\"second\"}"})
+	void rejectsInvalidStructuredJson(String answer) throws Exception {
+		mockResponses(structuredResponse(answer));
+
+		assertThrows(IllegalStateException.class, () -> openAiAnalysisClient.generateStructuredOutput(
+				"지시문", "입력", "test_schema", objectMapper.createObjectNode()));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			"{\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}",
+			"{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"refusal\"},{\"type\":\"output_text\",\"text\":\"{}\"}]}]}"
+	})
+	void rejectsIncompleteOrRefusedStructuredResponse(String response) throws Exception {
+		mockResponses(response);
+
+		assertThrows(IllegalStateException.class, () -> openAiAnalysisClient.generateStructuredOutput(
+				"지시문", "입력", "test_schema", objectMapper.createObjectNode()));
+	}
+
+	private String structuredResponse(String answer) {
+		var response = objectMapper.createObjectNode().put("status", "completed");
+		response.putArray("output").addObject().put("type", "message").putArray("content")
+				.addObject().put("type", "output_text").put("text", answer);
+		return response.toString();
 	}
 
 	private RealEstateMonthlyMetricDto analysisMonth(String month, long count, String price) {

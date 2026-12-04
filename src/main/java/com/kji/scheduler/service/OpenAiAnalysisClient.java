@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -226,12 +227,11 @@ public class OpenAiAnalysisClient {
 				
 				// 10. 도구 호출이 없으면 최종 답변을 추출한다.
 				if (functionCallCount == 0) {
-					return extractAnswer(outputs);
+					return extractAnswer(outputs, false);
 				}
 				
 				if (functionCallCount > 1) {
-					throw new IllegalStateException(
-							"한 번에 하나의 AI 도구만 호출할 수 있습니다.");
+					throw new IllegalStateException("한 번에 하나의 AI 도구만 호출할 수 있습니다.");
 				}
 			}
 			
@@ -243,45 +243,80 @@ public class OpenAiAnalysisClient {
 	}
 	
 	/**
-	 * 준비된 지시문과 입력으로 OpenAI 텍스트 응답을 생성한다.
+	 * 주어진 JSON 스키마에 맞는 OpenAI 응답을 생성한다.
 	 *
 	 * @param instructions 모델에 전달할 지시문
 	 * @param input 모델에 전달할 텍스트 입력
-	 * @return 모델이 생성한 답변
+	 * @param schemaName 응답 형식을 식별하는 스키마 이름
+	 * @param schema 모델 응답에 적용할 JSON 스키마
+	 * @return 모델이 생성한 JSON 응답
 	 * @throws IllegalStateException AI 설정이 유효하지 않거나 응답 생성에 실패한 경우
 	 */
-	public String generateText(String instructions, String input) {
+	public JsonNode generateStructuredOutput(String instructions, String input, String schemaName, ObjectNode schema) {
+		
+		// 1. AI 연결 설정을 확인한다.
 		validateConfiguration();
+		
+		// 2. 지시문, 입력 및 응답 스키마를 요청에 설정한다.
 		ObjectNode request = objectMapper.createObjectNode();
+		
 		request.put("model", model);
 		request.put("store", false);
 		request.put("max_output_tokens", 4600);
 		request.putObject("reasoning").put("effort", "low");
 		request.put("instructions", instructions);
 		request.put("input", input);
-
-		return extractAnswer(sendRequest(request).path("output"));
+		
+		ObjectNode format = request.putObject("text").putObject("format");
+		format.put("type", "json_schema");
+		format.put("name", schemaName);
+		format.put("strict", true);
+		format.set("schema", schema);
+		
+		// 3. 응답 본문을 추출하고 단일 JSON 값으로 읽는다.
+		String answer = extractAnswer(sendRequest(request).path("output"), true);
+		
+		try {
+			return objectMapper.reader()
+					.with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+					.readTree(answer);
+		} catch (IOException e) {
+			// 파싱 예외에 모델 출력이 포함될 수 있어 로그에 전달하지 않는다.
+			throw new IllegalStateException("OpenAI 구조화 응답이 올바른 JSON 형식이 아닙니다.");
+		}
+		
 	}
 	
 	/**
 	 * OpenAI 응답의 메시지에서 답변 텍스트를 순서대로 모은다.
 	 *
 	 * @param outputs Responses API 응답의 출력 항목
+	 * @param rejectRefusal 응답 거부 항목을 오류로 처리할지 여부
 	 * @return 모델이 생성한 답변 텍스트
 	 * @throws IllegalStateException 응답에 답변 텍스트가 없는 경우
 	 */
-	private String extractAnswer(JsonNode outputs) {
+	private String extractAnswer(JsonNode outputs, boolean rejectRefusal) {
 		
 		StringBuilder answer = new StringBuilder();
 		
 		for (JsonNode output : outputs) {
+			
 			if ("message".equals(output.path("type").asText())) {
+				
 				for (JsonNode content : output.path("content")) {
+					
+					if (rejectRefusal && "refusal".equals(content.path("type").asText())) {
+						throw new IllegalStateException("OpenAI가 구조화 응답 생성을 거부했습니다.");
+					}
+					
 					if ("output_text".equals(content.path("type").asText())) {
 						answer.append(content.path("text").asText());
 					}
+					
 				}
+				
 			}
+			
 		}
 		
 		if (answer.isEmpty()) {
@@ -407,18 +442,15 @@ public class OpenAiAnalysisClient {
 					.timeout(Duration.ofMillis(timeout))
 					.header("Authorization", "Bearer " + apiKey)
 					.header("Content-Type", "application/json")
-					.POST(HttpRequest.BodyPublishers.ofString(
-							objectMapper.writeValueAsString(requestBody)))
+					.POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(requestBody)))
 					.build();
 			
 			// 2. 외부 API를 호출한다.
-			HttpResponse<String> response = httpClient.send(
-					request, HttpResponse.BodyHandlers.ofString());
+			HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
 			
 			// 3. 정상 응답 여부를 확인한다.
 			if (response.statusCode() < 200 || response.statusCode() >= 300) {
-				throw new IllegalStateException(
-						"OpenAI API 호출에 실패했습니다. HTTP 상태: " + response.statusCode());
+				throw new IllegalStateException("OpenAI API 호출에 실패했습니다. HTTP 상태: " + response.statusCode());
 			}
 			
 			// 4. JSON 응답을 반환한다.

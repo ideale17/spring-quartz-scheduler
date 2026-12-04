@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.kji.scheduler.dto.RealEstateAnalysisExplainRequestDto;
 import com.kji.scheduler.dto.RealEstateAnalysisSearchDto;
 import com.kji.scheduler.dto.RealEstateAnalysisSummaryDto;
+import com.kji.scheduler.dto.RealEstateExplainResponseDto;
 import com.kji.scheduler.service.RealEstateAnalysisService;
 
 import lombok.extern.slf4j.Slf4j;
@@ -36,7 +37,10 @@ public class RealEstateAnalysisController {
 	public ResponseEntity<?> getSummary(RealEstateAnalysisSearchDto filters) {
 		
 		try {
-			return ResponseEntity.ok(service.getSummary(filters));
+			
+			RealEstateAnalysisSummaryDto realEstateAnalysisSummaryDto = service.getSummary(filters);
+			
+			return ResponseEntity.ok(realEstateAnalysisSummaryDto);
 		} catch (IllegalArgumentException e) {
 			return ResponseEntity.badRequest().body(e.getMessage());
 		}
@@ -64,7 +68,9 @@ public class RealEstateAnalysisController {
 				return ResponseEntity.status(HttpStatus.CONFLICT).body("집계 결과가 변경되었습니다. 다시 조회해주세요.");
 			}
 			
-			return ResponseEntity.ok(service.explain(summary));
+			RealEstateExplainResponseDto realEstateExplainResponseDto = service.explain(summary);
+			
+			return ResponseEntity.ok(realEstateExplainResponseDto);
 			
 		} catch (IllegalArgumentException e) {
 			return ResponseEntity.badRequest().body(e.getMessage());
