@@ -39,7 +39,6 @@ import com.kji.scheduler.dto.JobInfoDto;
 import com.kji.scheduler.dto.RawDataDetailDto;
 import com.kji.scheduler.dto.RawDataPageDto;
 import com.kji.scheduler.dto.SchedulerInfoDto;
-import com.kji.scheduler.dto.TransformExecutionHistoryPageDto;
 import com.kji.scheduler.security.GuestLoginService;
 import com.kji.scheduler.service.AppUserService;
 import com.kji.scheduler.service.DashboardService;
@@ -52,13 +51,12 @@ import com.kji.scheduler.service.RawDataService;
 import com.kji.scheduler.service.RealEstateAnalysisService;
 import com.kji.scheduler.service.SchedulerInfoService;
 import com.kji.scheduler.service.TransformAutoConfigService;
-import com.kji.scheduler.service.TransformTaskService;
 
 import jakarta.servlet.http.Cookie;
 
 @WebMvcTest(controllers = {AuthController.class, DashboardController.class, DynamicJobController.class,
 		RawDataController.class, SchedulerInfoController.class, ExternalApiController.class,
-		TransformAutoConfigController.class, TransformTaskController.class, RealEstateAnalysisController.class},
+		TransformAutoConfigController.class, RealEstateAnalysisController.class},
 		properties = "app.security.guest-login-enabled=true")
 @Import({SecurityConfig.class, GuestLoginService.class})
 @MockitoBean(types = {ExternalApiExecutionLogService.class, ExternalApiExecutionService.class})
@@ -83,8 +81,6 @@ class GuestLoginSecurityTest {
 	private ExternalApiCallLogService externalApiCallLogService;
 	@MockitoBean
 	private TransformAutoConfigService transformAutoConfigService;
-	@MockitoBean
-	private TransformTaskService transformTaskService;
 	@MockitoBean
 	private RealEstateAnalysisService realEstateAnalysisService;
 	@MockitoBean
@@ -114,8 +110,6 @@ class GuestLoginSecurityTest {
 		when(externalApiService.getExternalApiPaging(1L)).thenReturn(new ExternalApiPagingDto());
 		when(externalApiService.getExternalApiParamList(1L)).thenReturn(List.of());
 		when(transformAutoConfigService.getTransformAutoConfigList(1L)).thenReturn(List.of());
-		when(transformTaskService.getTransformExecutionHistory(any()))
-				.thenReturn(new TransformExecutionHistoryPageDto(List.of(), 0, 1, 10));
 
 		MockHttpSession anonymousSession = new MockHttpSession();
 		String oldSessionId = anonymousSession.getId();
@@ -142,9 +136,6 @@ class GuestLoginSecurityTest {
 		mvc.perform(get("/scheduler/info").session(session)).andExpect(status().isOk());
 		mvc.perform(get("/raw-data/list").session(session)).andExpect(status().isOk());
 		mvc.perform(get("/raw-data/list")).andExpect(status().isUnauthorized());
-		mvc.perform(get("/transform-task/history/list").session(session)).andExpect(status().isOk())
-				.andExpect(jsonPath("$.size").value(10));
-		mvc.perform(get("/transform-task/history/list")).andExpect(status().isUnauthorized());
 		mvc.perform(get("/raw-data/detail").param("rawDataId", "1").session(session))
 				.andExpect(status().isOk()).andExpect(jsonPath("$.responseBody").value("{\"result\":\"ok\"}"));
 		mvc.perform(get("/external-api/detail").param("externalApiId", "1").session(session))

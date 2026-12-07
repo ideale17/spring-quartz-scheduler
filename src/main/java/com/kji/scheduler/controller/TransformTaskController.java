@@ -12,8 +12,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.kji.scheduler.dto.TransformExecutionHistoryPageDto;
-import com.kji.scheduler.dto.TransformExecutionHistorySearchDto;
 import com.kji.scheduler.dto.TransformTaskHistoryDto;
 import com.kji.scheduler.dto.TransformTaskRequestDto;
 import com.kji.scheduler.service.TransformTaskService;
@@ -80,27 +78,6 @@ public class TransformTaskController {
 			return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
 					.body("가공 작업 이력 조회 중 오류가 발생했습니다.");
 		}
-	}
-
-	/**
-	 * 검색조건에 맞는 가공 실행 이력을 페이징 조회한다.
-	 *
-	 * @param searchDto 가공 실행 이력 검색조건 및 페이징 정보
-	 * @return 가공 실행 이력 또는 오류 메시지를 담은 HTTP 응답
-	 */
-	@GetMapping("/history/list")
-	public ResponseEntity<?> getTransformExecutionHistory(TransformExecutionHistorySearchDto searchDto) {
-		
-		try {
-			
-			TransformExecutionHistoryPageDto history = transformTaskService.getTransformExecutionHistory(searchDto);
-			
-			return ResponseEntity.ok(history);
-			
-		} catch (IllegalArgumentException e) {
-			return ResponseEntity.badRequest().body(e.getMessage());
-		}
-		
 	}
 	
 }

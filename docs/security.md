@@ -142,7 +142,7 @@ Spring Security의 역할 기반 접근 제어를 사용한다.
 | --- | --- |
 | 인증 및 스케줄러 | `/auth/me`, `/dashboard/info`, `/jobs/list`, `/jobs/history`, `/scheduler/info` |
 | 데이터 수집 | `/external-api/list`, `/external-api/detail`, `/external-api/paging`, `/external-api/params`, `/external-api/call-history`, `/external-api/call-history/detail`, `/external-api/call-history/attempt-detail`, `/transform-auto-config/list`, `/raw-data/list`, `/raw-data/detail` |
-| 데이터 가공 | `/transform-rule/list`, `/transform-rule/detail`, `/transform-rule/versions`, `/transform-rule/version/detail`, `/transform-task/history`, `/transform-task/history/list`, `/transform-result/list`, `/transform-result/detail` |
+| 데이터 가공 | `/transform-rule/list`, `/transform-rule/detail`, `/transform-rule/versions`, `/transform-rule/version/detail`, `/transform-task/history`, `/transform-result/list`, `/transform-result/detail` |
 | 데이터 적재 | `/analysis-model/list`, `/analysis-model/detail`, `/analysis-model/versions`, `/analysis-model/version/detail`, `/analysis-load/list`, `/analysis-load/results` |
 | AI 데이터 분석 | `/ai-analysis/dataset`, `/ai-analysis/preview`, `/ai-analysis/real-estate/summary` |
 
