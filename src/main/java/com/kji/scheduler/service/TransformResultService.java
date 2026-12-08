@@ -2,6 +2,7 @@ package com.kji.scheduler.service;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,6 +16,8 @@ import com.kji.scheduler.mapper.TransformResultMapper;
 @Service
 public class TransformResultService {
 
+	private static final Set<String> SEARCH_STATUSES = Set.of("ALL", "PENDING", "RUNNING", "SUCCESS", "FAILED");
+
 	private final TransformResultMapper mapper;
 
 	public TransformResultService(TransformResultMapper mapper) {
@@ -22,7 +25,7 @@ public class TransformResultService {
 	}
 
 	/**
-	 * 검색조건과 가공 기간을 기준으로 가공 결과 목록을 페이징 조회한다.
+	 * 검색조건과 처리 기간을 기준으로 가공 작업과 결과 목록을 페이징 조회한다.
 	 *
 	 * @param searchDto 가공 결과 검색조건 및 페이징 정보
 	 * @return 페이지 정보를 포함한 가공 결과 목록
@@ -52,12 +55,17 @@ public class TransformResultService {
 			throw new IllegalArgumentException("가공 규칙 식별자가 올바르지 않습니다.");
 		}
 
+		if (searchDto.getStatus() != null && !searchDto.getStatus().isBlank()
+				&& !SEARCH_STATUSES.contains(searchDto.getStatus())) {
+			throw new IllegalArgumentException("처리 상태가 올바르지 않습니다. status: " + searchDto.getStatus());
+		}
+
 		if (searchDto.getStartDate() != null && searchDto.getEndDate() != null
 				&& searchDto.getStartDate().isAfter(searchDto.getEndDate())) {
 			throw new IllegalArgumentException("시작일은 종료일보다 늦을 수 없습니다.");
 		}
 
-		// 2. 가공 시작일과 종료일을 조회 일시 범위로 변환한다.
+		// 2. 처리 시작일과 종료일을 조회 일시 범위로 변환한다.
 		LocalDateTime startAt = searchDto.getStartDate() != null
 				? searchDto.getStartDate().atStartOfDay()
 				: null;
@@ -66,10 +74,10 @@ public class TransformResultService {
 				? searchDto.getEndDate().plusDays(1).atStartOfDay()
 				: null;
 
-		// 3. 검색조건과 가공 기간으로 가공 결과 목록을 조회한다.
+		// 3. 검색조건과 처리 기간으로 가공 작업과 결과 목록을 조회한다.
 		List<TransformResultListDto> content = mapper.findTransformResultList(searchDto, startAt, endAt);
 
-		// 4. 동일한 검색조건으로 전체 가공 결과 건수를 조회한다.
+		// 4. 동일한 검색조건으로 전체 가공 작업 건수를 조회한다.
 		long totalCount = mapper.countTransformResult(searchDto, startAt, endAt);
 
 		// 5. 조회 결과와 페이징 정보를 반환한다.

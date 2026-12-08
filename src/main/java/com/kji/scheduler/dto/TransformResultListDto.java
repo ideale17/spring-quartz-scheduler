@@ -5,7 +5,7 @@ import java.time.LocalDateTime;
 import lombok.Data;
 
 /**
- * 가공 결과 목록의 한 건을 담는다.
+ * 가공 결과 목록의 가공 작업 한 건과 성공한 경우의 결과 정보를 담는다.
  */
 @Data
 public class TransformResultListDto {
@@ -19,6 +19,10 @@ public class TransformResultListDto {
 	private String ruleName;
 	private Integer versionNo;
 	private String dataFormat;
+	private String status;
+	private String requestType;
+	private String errorMessage;
+	private LocalDateTime processedAt;
 	private LocalDateTime createdAt;
 	
 }

@@ -27,7 +27,7 @@ Dynamic Scheduler의 Transform 기능은 External API에서 수집한 Raw Data(J
 - `TransformEngineService`: JSON/XML 추출 및 타입 변환
 - `TransformRuleMapper`: 가공 규칙 및 버전 조회·저장
 - `TransformTaskMapper`: 가공 작업 조회·저장 및 상태 변경
-- `TransformResultMapper`: 가공 결과 저장 및 조회
+- `TransformResultMapper`: 가공 결과 저장, 가공 작업별 결과·실패 이력 조회
 
 Quartz Job은 실행 진입점 역할을 담당하며 실제 가공 처리는 Service에 위임한다.
 
@@ -241,6 +241,14 @@ DATETIME은 현재 `EPOCH_MILLIS`와 `ISO_DATETIME` 형식을 지원한다.
 - 가공 결과 식별자
 
 가공 결과는 별도 조회 기능을 통해 목록 및 상세 내용을 확인한다.
+
+`GET /transform-result/list`는 가공 결과가 아니라 가공 작업 기준으로 한 행씩 반환한다. 성공한 작업은 결과 식별자를 함께 반환하고, 실패·대기·실행 중 작업은 결과 식별자 없이 상태와 실패 사유를 반환한다.
+
+- `status`: `ALL`(기본), `PENDING`, `RUNNING`, `SUCCESS`, `FAILED`
+- `startDate`, `endDate`: 처리 일시 기준. 처리 일시는 종료 일시, 시작 일시, 등록 일시 중 처음 값이 있는 일시이며 응답의 `processedAt`에 담는다.
+- 정렬은 처리 일시와 작업 ID의 내림차순이다.
+
+성공·실패 건의 처리 일시는 종료 일시이므로 대시보드의 오늘 가공 성공·실패 건수와 같은 기준으로 조회된다. 재가공은 새 가공 작업으로 등록되므로 같은 Raw Data라도 시도마다 별도 행으로 표시한다.
 
 동일 Raw Data라도 서로 다른 규칙 버전을 사용한 가공 결과는 구분하여 관리한다.
 

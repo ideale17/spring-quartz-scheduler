@@ -12,6 +12,7 @@ public class TransformResultSearchDto {
 	
 	private Long externalApiId;
 	private Long transformRuleId;
+	private String status;
 	private LocalDate startDate;
 	private LocalDate endDate;
 	private int page = 1;
