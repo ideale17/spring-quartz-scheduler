@@ -182,6 +182,15 @@ RANGE는 DAY / MONTH / YEAR 단위의 반복을 지원한다. 기존 오프셋 �
 
 성공한 HTTP 응답은 Raw Data로 저장하고 `requestId` 및 `executionId`와 연결한다.
 
+`GET /external-api/call-history`는 실행 단위 이력을 조회한다.
+
+- `externalApiId`: External API 식별자와 정확히 일치하는 실행만 조회한다.
+- `status`: `SUCCESS`, `FAILED`, `STARTED`
+- `startDate`, `endDate`: 처리 일시 기준. 처리 일시는 종료 일시이며, 실행 중이라 종료 일시가 없으면 시작 일시를 사용한다.
+- `fireInstanceId`: Quartz 실행 식별자
+
+성공·실패 실행의 처리 일시는 종료 일시이므로 대시보드의 오늘 수집 성공·실패 건수와 같은 기준으로 조회된다. 목록 정렬은 시작 일시 내림차순이다.
+
 ## 8. 실행 스냅샷 및 재처리
 
 ### 실행 스냅샷

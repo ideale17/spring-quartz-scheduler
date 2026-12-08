@@ -10,7 +10,7 @@ import lombok.Data;
 @Data
 public class ExternalApiCallHistorySearchDto {
 	
-	private String apiName;
+	private Long externalApiId;
 	private String status;
 	private String fireInstanceId;
 	private LocalDate startDate;

@@ -75,17 +75,18 @@
 		<if test="fireInstanceId != null and fireInstanceId != ''">
             AND E.FIRE_INSTANCE_ID = #{fireInstanceId}
 		</if>
-		<if test="apiName != null and apiName != ''">
-			AND A.API_NAME LIKE '%' || #{apiName} || '%'
+		<if test="externalApiId != null">
+			AND E.EXTERNAL_API_ID = #{externalApiId}
 		</if>
 		<if test="status != null and status != ''">
 			AND E.STATUS = #{status}
 		</if>
+		<!-- 처리 일시: 종료된 실행은 종료 일시, 실행 중은 시작 일시 -->
 		<if test="startDate != null">
-			AND E.STARTED_AT <![CDATA[ >= ]]> #{startDate}
+			AND COALESCE(E.FINISHED_AT, E.STARTED_AT) <![CDATA[ >= ]]> #{startDate}
 		</if>
 		<if test="endDateExclusive != null">
-			AND E.STARTED_AT <![CDATA[ < ]]> #{endDateExclusive}
+			AND COALESCE(E.FINISHED_AT, E.STARTED_AT) <![CDATA[ < ]]> #{endDateExclusive}
 		</if>
 		ORDER BY E.STARTED_AT DESC
 		OFFSET #{offset} ROWS
@@ -104,17 +105,18 @@
 		<if test="fireInstanceId != null and fireInstanceId != ''">
             AND E.FIRE_INSTANCE_ID = #{fireInstanceId}
 		</if>
-		<if test="apiName != null and apiName != ''">
-			AND A.API_NAME LIKE '%' || #{apiName} || '%'
+		<if test="externalApiId != null">
+			AND E.EXTERNAL_API_ID = #{externalApiId}
 		</if>
 		<if test="status != null and status != ''">
 			AND E.STATUS = #{status}
 		</if>
+		<!-- 처리 일시: 종료된 실행은 종료 일시, 실행 중은 시작 일시 -->
 		<if test="startDate != null">
-			AND E.STARTED_AT <![CDATA[ >= ]]> #{startDate}
+			AND COALESCE(E.FINISHED_AT, E.STARTED_AT) <![CDATA[ >= ]]> #{startDate}
 		</if>
 		<if test="endDateExclusive != null">
-			AND E.STARTED_AT <![CDATA[ < ]]> #{endDateExclusive}
+			AND COALESCE(E.FINISHED_AT, E.STARTED_AT) <![CDATA[ < ]]> #{endDateExclusive}
 		</if>
 	</select>
 	

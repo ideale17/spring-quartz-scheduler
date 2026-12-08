@@ -1,0 +1,78 @@
+package com.kji.scheduler.mapper;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.InputStream;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.util.UUID;
+
+import org.apache.ibatis.builder.xml.XMLMapperBuilder;
+import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
+import org.apache.ibatis.io.Resources;
+import org.apache.ibatis.mapping.Environment;
+import org.apache.ibatis.session.Configuration;
+import org.apache.ibatis.session.SqlSession;
+import org.apache.ibatis.session.SqlSessionFactoryBuilder;
+import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
+import org.junit.jupiter.api.Test;
+
+import com.kji.scheduler.dto.ExternalApiCallHistorySearchDto;
+import com.kji.scheduler.dto.ExternalApiCallHistorySummaryDto;
+
+class ExternalApiExecutionLogMapperTest {
+
+	@Test
+	void filtersExecutionHistoryByExactApiAndProcessedAt() throws Exception {
+		String url = "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=PostgreSQL";
+		UnpooledDataSource dataSource = new UnpooledDataSource("org.h2.Driver", url, "sa", "");
+		Configuration configuration = new Configuration(new Environment("test", new JdbcTransactionFactory(), dataSource));
+		configuration.setMapUnderscoreToCamelCase(true);
+		String resource = "mapper/ExternalApiExecutionLogMapper.xml";
+		try (InputStream input = Resources.getResourceAsStream(resource)) {
+			new XMLMapperBuilder(input, configuration, resource, configuration.getSqlFragments()).parse();
+		}
+
+		try (SqlSession session = new SqlSessionFactoryBuilder().build(configuration).openSession()) {
+			try (Statement statement = session.getConnection().createStatement()) {
+				statement.execute("""
+						CREATE TABLE SCHED_EXTERNAL_API (EXTERNAL_API_ID BIGINT PRIMARY KEY, API_NAME VARCHAR(50));
+						CREATE TABLE SCHED_EXTERNAL_API_EXEC_LOG (
+						    EXECUTION_ID VARCHAR(50) PRIMARY KEY, EXTERNAL_API_ID BIGINT, FIRE_INSTANCE_ID VARCHAR(50),
+						    STATUS VARCHAR(20), ERROR_MESSAGE VARCHAR(100), RUN_MILLIS BIGINT,
+						    STARTED_AT TIMESTAMP, FINISHED_AT TIMESTAMP
+						);
+						CREATE TABLE SCHED_EXTERNAL_API_CALL_LOG (
+						    EXECUTION_ID VARCHAR(50), REQUEST_SEQUENCE INT, RUN_MILLIS BIGINT
+						);
+						INSERT INTO SCHED_EXTERNAL_API VALUES (1, 'tradeApi'), (2, 'tradeApiV2');
+						INSERT INTO SCHED_EXTERNAL_API_EXEC_LOG VALUES
+						    ('E1', 1, NULL, 'FAILED', 'Bad SQL', 10, '2026-11-30 23:59:00', '2026-12-01 00:01:00'),
+						    ('E2', 1, NULL, 'SUCCESS', NULL, 10, '2026-12-01 09:00:00', '2026-12-01 09:01:00'),
+						    ('E3', 1, NULL, 'STARTED', NULL, NULL, '2026-12-01 10:00:00', NULL),
+						    ('E4', 2, NULL, 'FAILED', 'Timeout', 10, '2026-12-01 11:00:00', '2026-12-01 11:01:00'),
+						    ('E5', 1, NULL, 'FAILED', 'Late', 10, '2026-12-01 23:59:00', '2026-12-02 00:01:00');
+						""");
+			}
+
+			ExternalApiExecutionLogMapper mapper = session.getMapper(ExternalApiExecutionLogMapper.class);
+			ExternalApiCallHistorySearchDto search = new ExternalApiCallHistorySearchDto();
+			search.setExternalApiId(1L);
+			search.setStartDate(LocalDate.of(2026, 12, 1));
+			search.setEndDateExclusive(LocalDate.of(2026, 12, 2));
+
+			// 이름이 겹치는 다른 API는 제외하고, 처리 일시가 기간 안인 실행만 조회한다.
+			assertThat(mapper.countExecutionHistory(search)).isEqualTo(3);
+			assertThat(mapper.findExecutionHistory(search))
+					.extracting(ExternalApiCallHistorySummaryDto::getExecutionId)
+					.containsExactly("E3", "E2", "E1");
+
+			// 전날 시작해 오늘 끝난 실패는 포함하고, 오늘 시작해 다음 날 끝난 실패는 제외한다.
+			search.setStatus("FAILED");
+			assertThat(mapper.countExecutionHistory(search)).isEqualTo(1);
+			assertThat(mapper.findExecutionHistory(search))
+					.extracting(ExternalApiCallHistorySummaryDto::getExecutionId)
+					.containsExactly("E1");
+		}
+	}
+}
