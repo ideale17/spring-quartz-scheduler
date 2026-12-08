@@ -78,4 +78,46 @@ CREATE INDEX idx_auto_task_registration_pending
 COMMENT ON TABLE sched_auto_task_registration
 IS '자동 가공 및 적재 작업의 등록과 등록 재시도 상태를 관리한다.';
 
+COMMENT ON COLUMN sched_auto_task_registration.registration_id
+IS '자동 작업 등록 요청 식별자';
+
+COMMENT ON COLUMN sched_auto_task_registration.registration_type
+IS '등록 요청 유형(TRANSFORM: 가공, LOAD: 적재)';
+
+COMMENT ON COLUMN sched_auto_task_registration.raw_data_id
+IS '가공 등록 요청의 수집 원본 데이터 식별자';
+
+COMMENT ON COLUMN sched_auto_task_registration.transform_rule_version_id
+IS '가공 등록 요청에 확정된 가공 규칙 버전 식별자';
+
+COMMENT ON COLUMN sched_auto_task_registration.transform_result_id
+IS '적재 등록 요청의 가공 결과 식별자';
+
+COMMENT ON COLUMN sched_auto_task_registration.analysis_model_version_id
+IS '적재 등록 요청에 확정된 적재 모델 버전 식별자';
+
+COMMENT ON COLUMN sched_auto_task_registration.status
+IS '작업 등록 상태(PENDING: 등록 대기, REGISTERED: 신규 등록 완료, ALREADY_REGISTERED: 기존 작업 연결, FAILED: 최종 등록 실패)';
+
+COMMENT ON COLUMN sched_auto_task_registration.transform_task_id
+IS '가공 등록 완료 시 연결한 가공 작업 식별자';
+
+COMMENT ON COLUMN sched_auto_task_registration.analysis_load_source_id
+IS '적재 등록 완료 시 연결한 적재 작업 식별자';
+
+COMMENT ON COLUMN sched_auto_task_registration.attempt_count
+IS '결과가 기록된 작업 등록 시도 횟수';
+
+COMMENT ON COLUMN sched_auto_task_registration.next_attempt_at
+IS '등록 재시도 가능 시각. PENDING 요청에 값이 없으면 바로 처리할 수 있음';
+
+COMMENT ON COLUMN sched_auto_task_registration.error_message
+IS '마지막 작업 등록 실패 사유. 등록 완료 시 비움';
+
+COMMENT ON COLUMN sched_auto_task_registration.created_at
+IS '자동 작업 등록 요청 생성 일시';
+
+COMMENT ON COLUMN sched_auto_task_registration.updated_at
+IS '자동 작업 등록 요청 최종 변경 일시';
+
 COMMIT;
