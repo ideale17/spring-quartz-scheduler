@@ -7,7 +7,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.kji.scheduler.dto.AnalysisLoadSourceDto;
-import com.kji.scheduler.dto.TransformTaskDto;
 import com.kji.scheduler.mapper.AnalysisLoadMapper;
 
 @Service
@@ -17,56 +16,6 @@ public class AnalysisLoadStateService {
 	
 	public AnalysisLoadStateService(AnalysisLoadMapper mapper) {
 		this.mapper = mapper;
-	}
-	
-	/**
-	 * 자동 적재 작업을 아직 등록하지 않은 가공 작업 식별자를 조회한다.
-	 */
-	@Transactional(readOnly = true)
-	public List<Long> findPendingAutoLoadTaskIds(int batchSize) {
-		return mapper.findPendingAutoLoadTaskIds(batchSize);
-	}
-	
-	/**
-	 * 자동 적재 작업을 등록하고 가공 작업의 등록 상태를 함께 확정한다.
-	 *
-	 * @param transformTaskId 가공 작업 식별자
-	 */
-	@Transactional(propagation = Propagation.REQUIRES_NEW)
-	public void registerPendingAutoLoad(Long transformTaskId) {
-		
-		// 1. 아직 등록 대기인 가공 작업을 잠근다.
-		TransformTaskDto task = mapper.lockPendingAutoLoadTask(transformTaskId);
-		
-		if (task == null) {
-			return;
-		}
-		
-		// 2. 적재 작업을 등록하거나 같은 모델 버전과 Raw Data의 기존 작업을 확인한다.
-		String status;
-		
-		if (mapper.insertAutoLoadSource(transformTaskId) == 1) {
-			status = "REGISTERED";
-		} else if (mapper.existsLoadSource(task.getAnalysisModelVersionId(), task.getRawDataId())) {
-			status = "ALREADY_REGISTERED";
-		} else {
-			throw new IllegalStateException("가공 결과와 확정된 적재 모델 버전을 확인해 주세요.");
-		}
-		
-		// 3. 적재 작업 등록과 같은 트랜잭션에서 결과를 저장한다.
-		if (mapper.updateAutoLoadRegistration(transformTaskId, status, null) != 1) {
-			throw new IllegalStateException("자동 적재 작업 등록 상태를 변경하지 못했습니다.");
-		}
-	}
-	
-	/**
-	 * 등록 트랜잭션이 실패한 가공 작업의 자동 적재 등록 상태를 기록한다.
-	 *
-	 * @param transformTaskId 가공 작업 식별자
-	 */
-	@Transactional(propagation = Propagation.REQUIRES_NEW)
-	public void markAutoLoadRegistrationFailed(Long transformTaskId) {
-		mapper.updateAutoLoadRegistration(transformTaskId, "FAILED", "자동 적재 작업 등록에 실패했습니다.");
 	}
 	
 	/**

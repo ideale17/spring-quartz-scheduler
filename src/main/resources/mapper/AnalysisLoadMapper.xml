@@ -71,55 +71,59 @@
            AND T.STATUS = 'SUCCESS'
     </insert>
     
-    <select id="findPendingAutoLoadTaskIds" resultType="long">
-        SELECT TRANSFORM_TASK_ID
-          FROM SCHED_TRANSFORM_TASK
-         WHERE AUTO_LOAD_STATUS = 'PENDING'
-         ORDER BY TRANSFORM_TASK_ID
-         LIMIT #{batchSize}
-    </select>
+	<!-- 등록 요청이 가리키는 가공 결과와 적재 모델 버전 확인 -->
+	<sql id="autoLoadRegistrationResult">
+		FROM SCHED_TRANSFORM_RESULT R
+		INNER JOIN SCHED_TRANSFORM_TASK T
+		   ON T.TRANSFORM_TASK_ID = R.TRANSFORM_TASK_ID
+		  AND T.STATUS = 'SUCCESS'
+		INNER JOIN SCHED_ANALYSIS_MODEL_VERSION V
+		   ON V.ANALYSIS_MODEL_VERSION_ID = T.ANALYSIS_MODEL_VERSION_ID
+		  AND V.ANALYSIS_MODEL_VERSION_ID = #{analysisModelVersionId}
+		  AND V.TRANSFORM_RULE_VERSION_ID = T.TRANSFORM_RULE_VERSION_ID
+	</sql>
 
-    <select id="lockPendingAutoLoadTask" resultType="com.kji.scheduler.dto.TransformTaskDto">
-        SELECT TRANSFORM_TASK_ID, ANALYSIS_MODEL_VERSION_ID, RAW_DATA_ID
-          FROM SCHED_TRANSFORM_TASK
-         WHERE TRANSFORM_TASK_ID = #{transformTaskId}
-           AND AUTO_LOAD_STATUS = 'PENDING'
-         FOR UPDATE SKIP LOCKED
-    </select>
+	<!-- 성공한 가공 결과의 자동 적재 작업 등록 -->
+	<insert id="insertAutoLoadSource">
+		INSERT INTO SCHED_ANALYSIS_LOAD_SOURCE (
+			ANALYSIS_MODEL_VERSION_ID,
+			RAW_DATA_ID,
+			TRANSFORM_RESULT_ID,
+			STATUS
+		)
+		SELECT V.ANALYSIS_MODEL_VERSION_ID,
+		       T.RAW_DATA_ID,
+		       R.TRANSFORM_RESULT_ID,
+		       'PENDING'
+		<include refid="autoLoadRegistrationResult" />
+		 WHERE R.TRANSFORM_RESULT_ID = #{transformResultId}
+		ON CONFLICT DO NOTHING
+	</insert>
 
-    <insert id="insertAutoLoadSource">
-        INSERT INTO SCHED_ANALYSIS_LOAD_SOURCE (
-            ANALYSIS_MODEL_VERSION_ID, RAW_DATA_ID, TRANSFORM_RESULT_ID, STATUS
-        )
-        SELECT T.ANALYSIS_MODEL_VERSION_ID, T.RAW_DATA_ID, R.TRANSFORM_RESULT_ID, 'PENDING'
-          FROM SCHED_TRANSFORM_TASK T
-         INNER JOIN SCHED_TRANSFORM_RESULT R ON R.TRANSFORM_TASK_ID = T.TRANSFORM_TASK_ID
-         INNER JOIN SCHED_ANALYSIS_MODEL_VERSION V
-            ON V.ANALYSIS_MODEL_VERSION_ID = T.ANALYSIS_MODEL_VERSION_ID
-           AND V.TRANSFORM_RULE_VERSION_ID = T.TRANSFORM_RULE_VERSION_ID
-         WHERE T.TRANSFORM_TASK_ID = #{transformTaskId}
-           AND T.STATUS = 'SUCCESS'
-           AND T.AUTO_LOAD_STATUS = 'PENDING'
-        ON CONFLICT (ANALYSIS_MODEL_VERSION_ID, RAW_DATA_ID) DO NOTHING
-    </insert>
+	<!-- 같은 적재 모델 버전과 원본으로 등록된 적재 작업 식별자 조회 -->
+	<select id="findAutoLoadSourceId" resultType="long">
+		SELECT L.ANALYSIS_LOAD_SOURCE_ID
+		<include refid="autoLoadRegistrationResult" />
+		 INNER JOIN SCHED_ANALYSIS_LOAD_SOURCE L
+		    ON L.ANALYSIS_MODEL_VERSION_ID = V.ANALYSIS_MODEL_VERSION_ID
+		   AND L.RAW_DATA_ID = T.RAW_DATA_ID
+		 WHERE R.TRANSFORM_RESULT_ID = #{transformResultId}
+	</select>
 
-    <select id="existsLoadSource" resultType="boolean">
-        SELECT EXISTS (
-            SELECT 1
-              FROM SCHED_ANALYSIS_LOAD_SOURCE
-             WHERE ANALYSIS_MODEL_VERSION_ID = #{analysisModelVersionId}
-               AND RAW_DATA_ID = #{rawDataId}
-        )
-    </select>
-
-    <update id="updateAutoLoadRegistration">
-        UPDATE SCHED_TRANSFORM_TASK
-           SET AUTO_LOAD_STATUS = #{status},
-               AUTO_LOAD_ERROR_MESSAGE = #{errorMessage, jdbcType=VARCHAR},
-               UPDATED_AT = CURRENT_TIMESTAMP
-         WHERE TRANSFORM_TASK_ID = #{transformTaskId}
-           AND AUTO_LOAD_STATUS = 'PENDING'
-    </update>
+	<!-- 기존 이력과 대시보드 조회 호환을 위한 등록 상태 갱신 -->
+	<update id="updateAutoLoadRegistration">
+		UPDATE SCHED_TRANSFORM_TASK
+		   SET AUTO_LOAD_STATUS = #{status},
+		       AUTO_LOAD_ERROR_MESSAGE = #{errorMessage, jdbcType=VARCHAR},
+		       UPDATED_AT = CURRENT_TIMESTAMP
+		 WHERE TRANSFORM_TASK_ID = (
+		       SELECT TRANSFORM_TASK_ID
+		         FROM SCHED_TRANSFORM_RESULT
+		        WHERE TRANSFORM_RESULT_ID = #{transformResultId}
+		 )
+		   AND ANALYSIS_MODEL_VERSION_ID = #{analysisModelVersionId}
+		   AND AUTO_LOAD_STATUS = 'PENDING'
+	</update>
 
     <!-- 적재 모델에 연결된 가공 규칙 버전 번호 조회 -->
     <select id="findTransformRuleVersionNo" resultType="java.lang.Integer">

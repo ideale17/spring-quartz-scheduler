@@ -11,7 +11,6 @@ import com.kji.scheduler.dto.AnalysisLoadListDto;
 import com.kji.scheduler.dto.AnalysisLoadResultSearchDto;
 import com.kji.scheduler.dto.AnalysisLoadSearchDto;
 import com.kji.scheduler.dto.AnalysisLoadSourceDto;
-import com.kji.scheduler.dto.TransformTaskDto;
 
 @Mapper
 public interface AnalysisLoadMapper {
@@ -61,21 +60,18 @@ public interface AnalysisLoadMapper {
 			@Param("transformRuleVersionId") Long transformRuleVersionId,
 			@Param("transformResultId") Long transformResultId);
 	
-	List<Long> findPendingAutoLoadTaskIds(@Param("batchSize") int batchSize);
-	
-	TransformTaskDto lockPendingAutoLoadTask(@Param("transformTaskId") Long transformTaskId);
-	
-	int insertAutoLoadSource(@Param("transformTaskId") Long transformTaskId);
-	
-	boolean existsLoadSource(
-			@Param("analysisModelVersionId") Long analysisModelVersionId,
-			@Param("rawDataId") Long rawDataId);
+	int insertAutoLoadSource(@Param("transformResultId") Long transformResultId,
+			@Param("analysisModelVersionId") Long analysisModelVersionId);
+
+	Long findAutoLoadSourceId(@Param("transformResultId") Long transformResultId,
+			@Param("analysisModelVersionId") Long analysisModelVersionId);
 	
 	int updateAutoLoadRegistration(
-			@Param("transformTaskId") Long transformTaskId,
+			@Param("transformResultId") Long transformResultId,
+			@Param("analysisModelVersionId") Long analysisModelVersionId,
 			@Param("status") String status,
 			@Param("errorMessage") String errorMessage);
-	
+
 	/**
 	 * 적재 모델에 연결된 가공 규칙의 버전 번호를 조회한다.
 	 */

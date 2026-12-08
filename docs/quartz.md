@@ -156,7 +156,7 @@ PostgreSQL 프로필에서는 `PostgreSQLDelegate`를 사용한다.
 ### TransformWorkerJob
 
 1. `TransformWorkerService.processBatch()`를 호출한다.
-2. 대기 중인 가공 작업을 선점하여 처리한다.
+2. 대기 중인 `TRANSFORM` 자동 등록 요청을 처리한 뒤 가공 작업을 선점하여 실행한다.
 3. 처리 건수를 로그에 기록한다.
 4. Worker 전체 실행 오류는 `JobExecutionException`으로 전달한다.
 

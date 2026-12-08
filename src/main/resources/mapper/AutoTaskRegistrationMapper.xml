@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+	PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+	"https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.kji.scheduler.mapper.AutoTaskRegistrationMapper">
+
+	<!-- 자동 가공·적재 등록 요청 저장 -->
+	<insert id="insertAutoTaskRegistration"
+			parameterType="com.kji.scheduler.dto.AutoTaskRegistrationDto"
+			useGeneratedKeys="true"
+			keyProperty="registrationId"
+			keyColumn="registration_id">
+		INSERT INTO SCHED_AUTO_TASK_REGISTRATION (
+			REGISTRATION_TYPE,
+			RAW_DATA_ID,
+			TRANSFORM_RULE_VERSION_ID,
+			TRANSFORM_RESULT_ID,
+			ANALYSIS_MODEL_VERSION_ID
+		) VALUES (
+			#{registrationType},
+			#{rawDataId, jdbcType=BIGINT},
+			#{transformRuleVersionId, jdbcType=BIGINT},
+			#{transformResultId, jdbcType=BIGINT},
+			#{analysisModelVersionId, jdbcType=BIGINT}
+		)
+		ON CONFLICT DO NOTHING
+	</insert>
+	
+	<!-- 유형별 대기 등록 요청 식별자 조회 -->
+	<select id="findPendingAutoTaskRegistrationIds" resultType="long">
+		SELECT REGISTRATION_ID
+		  FROM SCHED_AUTO_TASK_REGISTRATION
+		 WHERE REGISTRATION_TYPE = #{registrationType}
+		   AND STATUS = 'PENDING'
+		   AND (NEXT_ATTEMPT_AT IS NULL OR NEXT_ATTEMPT_AT <![CDATA[ <= ]]> #{dueAt})
+		 ORDER BY NEXT_ATTEMPT_AT NULLS FIRST,
+		          REGISTRATION_ID
+		 LIMIT #{batchSize}
+	</select>
+
+	<!-- 대기 등록 요청 한 건 잠금 -->
+	<select id="lockPendingAutoTaskRegistration"
+			resultType="com.kji.scheduler.dto.AutoTaskRegistrationDto"
+			useCache="false"
+			flushCache="true">
+		SELECT REGISTRATION_ID,
+		       REGISTRATION_TYPE,
+		       RAW_DATA_ID,
+		       TRANSFORM_RULE_VERSION_ID,
+		       TRANSFORM_RESULT_ID,
+		       ANALYSIS_MODEL_VERSION_ID,
+		       STATUS,
+		       TRANSFORM_TASK_ID,
+		       ANALYSIS_LOAD_SOURCE_ID,
+		       ATTEMPT_COUNT,
+		       NEXT_ATTEMPT_AT,
+		       ERROR_MESSAGE,
+		       CREATED_AT,
+		       UPDATED_AT
+		  FROM SCHED_AUTO_TASK_REGISTRATION
+		 WHERE REGISTRATION_ID = #{registrationId}
+		   AND STATUS = 'PENDING'
+		   AND (NEXT_ATTEMPT_AT IS NULL OR NEXT_ATTEMPT_AT <![CDATA[ <= ]]> #{dueAt})
+		   FOR UPDATE SKIP LOCKED
+	</select>
+
+	<!-- 등록 완료 상태와 실제 작업 식별자 갱신 -->
+	<update id="updateAutoTaskRegistrationComplete">
+		UPDATE SCHED_AUTO_TASK_REGISTRATION
+		   SET STATUS = CASE WHEN #{alreadyRegistered} THEN 'ALREADY_REGISTERED' ELSE 'REGISTERED' END,
+		       TRANSFORM_TASK_ID = #{registration.transformTaskId, jdbcType=BIGINT},
+		       ANALYSIS_LOAD_SOURCE_ID = #{registration.analysisLoadSourceId, jdbcType=BIGINT},
+		       ATTEMPT_COUNT = ATTEMPT_COUNT + 1,
+		       NEXT_ATTEMPT_AT = NULL,
+		       ERROR_MESSAGE = NULL,
+		       UPDATED_AT = CURRENT_TIMESTAMP
+		 WHERE REGISTRATION_ID = #{registration.registrationId}
+		   AND STATUS = 'PENDING'
+	</update>
+
+	<!-- 등록 실패 사유와 재시도 시각 갱신 -->
+	<update id="updateAutoTaskRegistrationFailure" parameterType="com.kji.scheduler.dto.AutoTaskRegistrationDto">
+		UPDATE SCHED_AUTO_TASK_REGISTRATION
+		   SET STATUS =
+		       <choose>
+		           <when test="nextAttemptAt != null">'PENDING'</when>
+		           <otherwise>'FAILED'</otherwise>
+		       </choose>,
+		       ATTEMPT_COUNT = ATTEMPT_COUNT + 1,
+		       NEXT_ATTEMPT_AT = #{nextAttemptAt, jdbcType=TIMESTAMP},
+		       ERROR_MESSAGE = #{errorMessage, jdbcType=VARCHAR},
+		       UPDATED_AT = CURRENT_TIMESTAMP
+		 WHERE REGISTRATION_ID = #{registrationId}
+		   AND STATUS = 'PENDING'
+		   AND ATTEMPT_COUNT = #{attemptCount}
+	</update>
+
+</mapper>

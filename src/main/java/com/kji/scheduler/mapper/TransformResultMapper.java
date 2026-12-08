@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import com.kji.scheduler.dto.TransformResultDetailDto;
+import com.kji.scheduler.dto.TransformResultDto;
 import com.kji.scheduler.dto.TransformResultListDto;
 import com.kji.scheduler.dto.TransformResultSearchDto;
 
@@ -16,11 +17,10 @@ public interface TransformResultMapper {
 	/**
 	 * 가공 결과 JSON을 저장한다.
 	 *
-	 * @param transformTaskId 가공 작업 식별자
-	 * @param resultData 가공 결과 JSON 문자열
+	 * @param result 가공 작업 식별자와 결과 JSON을 담은 정보
 	 * @return 저장된 행 수
 	 */
-	int insertTransformResult(@Param("transformTaskId") Long transformTaskId, @Param("resultData") String resultData);
+	int insertTransformResult(TransformResultDto result);
 	
 	/**
 	 * 검색조건과 가공 기간을 기준으로 가공 결과 목록을 조회한다.

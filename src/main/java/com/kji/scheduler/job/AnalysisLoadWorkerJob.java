@@ -9,7 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.quartz.QuartzJobBean;
 
 import com.kji.scheduler.service.AnalysisLoadWorkerService;
-import com.kji.scheduler.service.AutoAnalysisLoadRegistrationService;
+import com.kji.scheduler.service.AutoTaskRegistrationWorkerService;
 
 /**
  * Quartz 실행 주기마다 대기 중인 데이터 적재 작업을 일괄 처리한다.
@@ -21,12 +21,12 @@ public class AnalysisLoadWorkerJob extends QuartzJobBean {
 	private static final int BATCH_SIZE = 100;
 	
 	private final AnalysisLoadWorkerService analysisLoadWorkerService;
-	private final AutoAnalysisLoadRegistrationService autoAnalysisLoadRegistrationService;
+	private final AutoTaskRegistrationWorkerService autoTaskRegistrationWorkerService;
 	
 	public AnalysisLoadWorkerJob(AnalysisLoadWorkerService analysisLoadWorkerService,
-			AutoAnalysisLoadRegistrationService autoAnalysisLoadRegistrationService) {
+			AutoTaskRegistrationWorkerService autoTaskRegistrationWorkerService) {
 		this.analysisLoadWorkerService = analysisLoadWorkerService;
-		this.autoAnalysisLoadRegistrationService = autoAnalysisLoadRegistrationService;
+		this.autoTaskRegistrationWorkerService = autoTaskRegistrationWorkerService;
 	}
 	
 	/**
@@ -37,15 +37,16 @@ public class AnalysisLoadWorkerJob extends QuartzJobBean {
 	 */
 	@Override
 	protected void executeInternal(JobExecutionContext context) throws JobExecutionException {
-		// 1. 이전 가공 실행에서 남긴 자동 적재 등록 대기를 처리한다.
+		
+		// 1. 가공 성공 후 저장된 자동 적재 등록 요청을 먼저 처리한다.
 		try {
-			autoAnalysisLoadRegistrationService.registerPendingLoads(BATCH_SIZE);
+			autoTaskRegistrationWorkerService.registerPendingLoadTasks(BATCH_SIZE);
 		} catch (Exception e) {
 			log.error("자동 적재 등록 대기 목록 조회 실패. fireInstanceId: {}", context.getFireInstanceId(), e);
 		}
 		
 		try {
-			// 2. 대기 중인 적재 작업을 최대 50건 선점하여 처리한다.
+			// 2. 대기 중인 적재 작업을 지정한 건수만큼 선점하여 처리한다.
 			int processedCount = analysisLoadWorkerService.processBatch(BATCH_SIZE);
 			
 			// 3. 이번 Quartz 실행에서 선점한 적재 작업 건수를 기록한다.

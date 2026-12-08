@@ -470,7 +470,7 @@ public class ExternalApiExecutionService {
 				rawData.setContentType(response.getHeaders().getContentType().toString());
 			}
 			
-			// 6. External API 응답 원본 데이터를 저장한다.
+			// 6. External API 응답 원본과 자동 가공 등록 요청을 저장하고 가공 작업 등록을 시도한다.
 			collectRawDataService.insertCollectRawData(rawData);
 			
 			// 7. External API 호출 성공 정보를 저장한다.

@@ -7,10 +7,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.kji.scheduler.dto.AutoTaskRegistrationDto;
 import com.kji.scheduler.dto.RawDataDetailDto;
+import com.kji.scheduler.dto.TransformResultDto;
 import com.kji.scheduler.dto.TransformRuleFieldDto;
 import com.kji.scheduler.dto.TransformRuleVersionDto;
 import com.kji.scheduler.dto.TransformTaskDto;
+import com.kji.scheduler.mapper.AutoTaskRegistrationMapper;
 import com.kji.scheduler.mapper.TransformResultMapper;
 import com.kji.scheduler.mapper.TransformRuleMapper;
 import com.kji.scheduler.mapper.TransformTaskMapper;
@@ -21,6 +24,7 @@ public class TransformTaskExecutionService {
 	private final TransformTaskMapper taskMapper;
 	private final TransformRuleMapper ruleMapper;
 	private final TransformResultMapper resultMapper;
+	private final AutoTaskRegistrationMapper autoTaskRegistrationMapper;
 	private final RawDataService rawDataService;
 	private final TransformEngineService transformEngineService;
 	
@@ -28,17 +32,19 @@ public class TransformTaskExecutionService {
 			TransformTaskMapper taskMapper,
 			TransformRuleMapper ruleMapper,
 			TransformResultMapper resultMapper,
+			AutoTaskRegistrationMapper autoTaskRegistrationMapper,
 			RawDataService rawDataService,
 			TransformEngineService transformEngineService) {
 		this.taskMapper = taskMapper;
 		this.ruleMapper = ruleMapper;
 		this.resultMapper = resultMapper;
+		this.autoTaskRegistrationMapper = autoTaskRegistrationMapper;
 		this.rawDataService = rawDataService;
 		this.transformEngineService = transformEngineService;
 	}
 	
 	/**
-	 * 선점한 가공 작업을 실행하고 결과를 저장한다.
+	 * 선점한 가공 작업을 실행하고 결과와 자동 적재 대상의 등록 요청을 저장한다.
 	 *
 	 * @param transformTaskId 가공 작업 식별자
 	 */
@@ -82,13 +88,36 @@ public class TransformTaskExecutionService {
 		}
 		
 		// 6. 가공 결과를 저장한다.
-		if (resultMapper.insertTransformResult(transformTaskId, result.toString()) != 1) {
+		TransformResultDto transformResult = new TransformResultDto();
+		transformResult.setTransformTaskId(transformTaskId);
+		transformResult.setResultData(result.toString());
+		
+		int resultInsertCount = resultMapper.insertTransformResult(transformResult);
+		Long transformResultId = transformResult.getTransformResultId();
+		
+		if (resultInsertCount != 1 || transformResultId == null) {
 			throw new IllegalStateException("가공 결과 저장에 실패했습니다.");
 		}
 		
 		// 7. 가공 작업을 성공 상태로 변경한다.
 		if (taskMapper.markSuccess(transformTaskId) != 1) {
 			throw new IllegalStateException("가공 작업 성공 상태 변경에 실패했습니다.");
+		}
+		
+		// 8. 자동 적재 대상의 등록 요청을 결과와 같은 트랜잭션에서 저장한다.
+		if (task.getAnalysisModelVersionId() != null) {
+			
+			AutoTaskRegistrationDto registration = new AutoTaskRegistrationDto();
+			registration.setRegistrationType("LOAD");
+			registration.setTransformResultId(transformResultId);
+			registration.setAnalysisModelVersionId(task.getAnalysisModelVersionId());
+			
+			int registrationInsertCount = autoTaskRegistrationMapper.insertAutoTaskRegistration(registration);
+			
+			if (registrationInsertCount != 1 || registration.getRegistrationId() == null) {
+				throw new IllegalStateException("자동 적재 등록 요청 저장에 실패했습니다.");
+			}
+			
 		}
 		
 	}

@@ -69,6 +69,7 @@
 	    SELECT TRANSFORM_TASK_ID,
 	           RAW_DATA_ID,
 	           TRANSFORM_RULE_VERSION_ID,
+	           ANALYSIS_MODEL_VERSION_ID,
 	           REQUEST_TYPE,
 	           STATUS,
 	           ATTEMPT_COUNT,

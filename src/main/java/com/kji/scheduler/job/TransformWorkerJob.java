@@ -7,6 +7,7 @@ import org.quartz.JobExecutionContext;
 import org.quartz.JobExecutionException;
 import org.springframework.scheduling.quartz.QuartzJobBean;
 
+import com.kji.scheduler.service.AutoTaskRegistrationWorkerService;
 import com.kji.scheduler.service.TransformWorkerService;
 
 import lombok.extern.slf4j.Slf4j;
@@ -23,9 +24,12 @@ public class TransformWorkerJob extends QuartzJobBean {
 	private static final String INVALID_BATCH_SIZE_MESSAGE = "BATCH_SIZE는 1~100 사이의 정수여야 합니다.";
 	
 	private final TransformWorkerService transformWorkerService;
+	private final AutoTaskRegistrationWorkerService autoTaskRegistrationWorkerService;
 	
-	public TransformWorkerJob(TransformWorkerService transformWorkerService) {
+	public TransformWorkerJob(TransformWorkerService transformWorkerService,
+			AutoTaskRegistrationWorkerService autoTaskRegistrationWorkerService) {
 		this.transformWorkerService = transformWorkerService;
+		this.autoTaskRegistrationWorkerService = autoTaskRegistrationWorkerService;
 	}
 	
 	/**
@@ -46,16 +50,23 @@ public class TransformWorkerJob extends QuartzJobBean {
 			throw new JobExecutionException(e.getMessage(), e);
 		}
 		
+		// 2. 수집 직후 등록하지 못한 자동 가공 요청을 먼저 처리한다.
 		try {
-			// 2. 대기 중인 가공 작업을 지정한 건수만큼 선점하여 처리한다.
+			autoTaskRegistrationWorkerService.registerPendingTransformTasks(batchSize);
+		} catch (Exception e) {
+			log.error("자동 가공 등록 대기 목록 조회 실패. fireInstanceId: {}", context.getFireInstanceId(), e);
+		}
+		
+		try {
+			// 3. 대기 중인 가공 작업을 지정한 건수만큼 선점하여 처리한다.
 			int claimedCount = transformWorkerService.processBatch(batchSize);
 			
-			// 3. 설정한 배치 크기와 실제 선점 건수를 기록한다.
+			// 4. 설정한 배치 크기와 실제 선점 건수를 기록한다.
 			log.info("Raw Data 가공 Worker 실행 완료. fireInstanceId: {}, 배치 크기: {}, 선점 건수: {}",
 					context.getFireInstanceId(), batchSize, claimedCount);
 			
 		} catch (Exception e) {
-			// 4. Worker 실행 오류를 Quartz에 전달한다.
+			// 5. Worker 실행 오류를 Quartz에 전달한다.
 			throw new JobExecutionException("Raw Data 가공 Worker 실행 중 오류가 발생했습니다.", e);
 		}
 	}

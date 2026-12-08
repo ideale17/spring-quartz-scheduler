@@ -5,19 +5,23 @@
 
 <mapper namespace="com.kji.scheduler.mapper.TransformResultMapper">
 
-    <!-- 가공 결과 저장 -->
-    <insert id="insertTransformResult">
-        INSERT INTO SCHED_TRANSFORM_RESULT (
-            TRANSFORM_TASK_ID,
-            RESULT_DATA,
-            CREATED_AT
-        )
-        VALUES (
-            #{transformTaskId},
-            CAST(#{resultData} AS JSONB),
-            CURRENT_TIMESTAMP
-        )
-    </insert>
+	<!-- 가공 결과 저장 -->
+	<insert id="insertTransformResult"
+			parameterType="com.kji.scheduler.dto.TransformResultDto"
+			useGeneratedKeys="true"
+			keyProperty="transformResultId"
+			keyColumn="transform_result_id">
+		INSERT INTO SCHED_TRANSFORM_RESULT (
+			TRANSFORM_TASK_ID,
+			RESULT_DATA,
+			CREATED_AT
+		)
+		VALUES (
+			#{transformTaskId},
+			CAST(#{resultData} AS JSONB),
+			CURRENT_TIMESTAMP
+		)
+	</insert>
     
     <!-- 검색조건과 가공 기간을 기준으로 가공 결과 목록 조회 -->
 	<select id="findTransformResultList" resultType="com.kji.scheduler.dto.TransformResultListDto">

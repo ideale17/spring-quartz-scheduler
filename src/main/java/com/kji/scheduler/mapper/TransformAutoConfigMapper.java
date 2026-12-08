@@ -42,5 +42,15 @@ public interface TransformAutoConfigMapper {
 	 * @return 활성 자동 가공 규칙의 현재 버전 목록
 	 */
 	List<TransformAutoConfigDto> findEnabledAutoTransformRules(@Param("externalApiId") Long externalApiId);
+
+	/**
+	 * 원본의 API 설정에서 확정된 가공 규칙 버전과 연결된 현재 적재 모델 버전을 조회한다.
+	 *
+	 * @param rawDataId 수집 원본 데이터 식별자
+	 * @param transformRuleVersionId 등록 요청에 확정된 가공 규칙 버전 식별자
+	 * @return 일치하는 적재 모델 버전 식별자. 자동 적재 대상이 아니면 null
+	 */
+	Long findEnabledAutoLoadModelVersionId(@Param("rawDataId") Long rawDataId,
+			@Param("transformRuleVersionId") Long transformRuleVersionId);
 	
 }
