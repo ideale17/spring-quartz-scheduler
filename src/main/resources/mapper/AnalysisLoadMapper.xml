@@ -340,4 +340,98 @@
            AND STATUS = 'RUNNING'
     </update>
     
+    <!-- 적재 실행 이력 조회 -->
+    <select id="findAnalysisLoadHistory"
+            parameterType="com.kji.scheduler.dto.AnalysisLoadHistorySearchDto"
+            resultType="com.kji.scheduler.dto.AnalysisLoadHistoryDto">
+        SELECT L.ANALYSIS_LOAD_SOURCE_ID,
+               L.TRANSFORM_RESULT_ID,
+               L.RAW_DATA_ID,
+               D.EXTERNAL_API_ID,
+               A.API_NAME,
+               M.ANALYSIS_MODEL_ID,
+               M.MODEL_NAME,
+               MV.VERSION_NO AS MODEL_VERSION_NO,
+               <!-- 적재 대상 관리와 같은 기준: 가공 작업에 같은 모델 버전의 자동 적재 상태가 있으면 자동 -->
+               CASE
+                   WHEN EXISTS (
+                       SELECT 1
+                         FROM SCHED_TRANSFORM_RESULT R
+                        INNER JOIN SCHED_TRANSFORM_TASK T
+                           ON R.TRANSFORM_TASK_ID = T.TRANSFORM_TASK_ID
+                        WHERE R.TRANSFORM_RESULT_ID = L.TRANSFORM_RESULT_ID
+                          AND T.ANALYSIS_MODEL_VERSION_ID = L.ANALYSIS_MODEL_VERSION_ID
+                          AND T.AUTO_LOAD_STATUS IS NOT NULL
+                   ) THEN 'AUTO'
+                   ELSE 'MANUAL'
+               END AS LOAD_MODE,
+               L.STATUS,
+               L.LOADED_COUNT,
+               L.ERROR_MESSAGE,
+               COALESCE(L.FINISHED_AT, L.STARTED_AT, L.CREATED_AT) AS PROCESSED_AT
+          FROM SCHED_ANALYSIS_LOAD_SOURCE L
+         INNER JOIN SCHED_ANALYSIS_MODEL_VERSION MV
+            ON L.ANALYSIS_MODEL_VERSION_ID = MV.ANALYSIS_MODEL_VERSION_ID
+         INNER JOIN SCHED_ANALYSIS_MODEL M
+            ON MV.ANALYSIS_MODEL_ID = M.ANALYSIS_MODEL_ID
+         INNER JOIN SCHED_COLLECT_RAW_DATA D
+            ON L.RAW_DATA_ID = D.RAW_DATA_ID
+         INNER JOIN SCHED_EXTERNAL_API A
+            ON D.EXTERNAL_API_ID = A.EXTERNAL_API_ID
+         WHERE 1 = 1
+        <if test="externalApiId != null">
+           AND D.EXTERNAL_API_ID = #{externalApiId}
+        </if>
+        <if test="analysisModelId != null">
+           AND MV.ANALYSIS_MODEL_ID = #{analysisModelId}
+        </if>
+        <if test="status != null and status != ''">
+           AND L.STATUS = #{status}
+        </if>
+        <!-- 처리 일시: 종료된 작업은 종료 일시, 실행 중은 시작 일시, 대기는 등록 일시 -->
+        <if test="startDate != null">
+           AND COALESCE(L.FINISHED_AT, L.STARTED_AT, L.CREATED_AT) <![CDATA[ >= ]]> #{startDate}
+        </if>
+        <if test="endDateExclusive != null">
+           AND COALESCE(L.FINISHED_AT, L.STARTED_AT, L.CREATED_AT) <![CDATA[ < ]]> #{endDateExclusive}
+        </if>
+         ORDER BY PROCESSED_AT DESC,
+                  L.ANALYSIS_LOAD_SOURCE_ID DESC
+         OFFSET #{offset} ROWS
+         FETCH NEXT #{size} ROWS ONLY
+    </select>
+    
+    <!-- 적재 실행 이력 전체 건수 조회 -->
+    <select id="countAnalysisLoadHistory"
+            parameterType="com.kji.scheduler.dto.AnalysisLoadHistorySearchDto"
+            resultType="long">
+        SELECT COUNT(*)
+          FROM SCHED_ANALYSIS_LOAD_SOURCE L
+         INNER JOIN SCHED_ANALYSIS_MODEL_VERSION MV
+            ON L.ANALYSIS_MODEL_VERSION_ID = MV.ANALYSIS_MODEL_VERSION_ID
+         INNER JOIN SCHED_ANALYSIS_MODEL M
+            ON MV.ANALYSIS_MODEL_ID = M.ANALYSIS_MODEL_ID
+         INNER JOIN SCHED_COLLECT_RAW_DATA D
+            ON L.RAW_DATA_ID = D.RAW_DATA_ID
+         INNER JOIN SCHED_EXTERNAL_API A
+            ON D.EXTERNAL_API_ID = A.EXTERNAL_API_ID
+         WHERE 1 = 1
+        <if test="externalApiId != null">
+           AND D.EXTERNAL_API_ID = #{externalApiId}
+        </if>
+        <if test="analysisModelId != null">
+           AND MV.ANALYSIS_MODEL_ID = #{analysisModelId}
+        </if>
+        <if test="status != null and status != ''">
+           AND L.STATUS = #{status}
+        </if>
+        <!-- 처리 일시: 종료된 작업은 종료 일시, 실행 중은 시작 일시, 대기는 등록 일시 -->
+        <if test="startDate != null">
+           AND COALESCE(L.FINISHED_AT, L.STARTED_AT, L.CREATED_AT) <![CDATA[ >= ]]> #{startDate}
+        </if>
+        <if test="endDateExclusive != null">
+           AND COALESCE(L.FINISHED_AT, L.STARTED_AT, L.CREATED_AT) <![CDATA[ < ]]> #{endDateExclusive}
+        </if>
+    </select>
+    
 </mapper>

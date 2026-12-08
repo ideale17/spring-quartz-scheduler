@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.kji.scheduler.dto.AnalysisLoadHistorySearchDto;
 import com.kji.scheduler.dto.AnalysisLoadRequestDto;
 import com.kji.scheduler.dto.AnalysisLoadResultSearchDto;
 import com.kji.scheduler.dto.AnalysisLoadSearchDto;
@@ -62,6 +63,28 @@ public class AnalysisLoadController {
 			
 		} catch (Exception e) {
 			return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("데이터 적재 대상 목록 조회에 실패했습니다.");
+		}
+	}
+	
+	/**
+	 * 적재 실행 이력 조회 요청을 처리한다.
+	 *
+	 * @param searchDto 적재 실행 이력 검색 조건
+	 * @return 페이지 정보를 포함한 적재 실행 이력 또는 오류 메시지를 담은 HTTP 응답
+	 */
+	@GetMapping("/history")
+	public ResponseEntity<?> getAnalysisLoadHistory(AnalysisLoadHistorySearchDto searchDto) {
+		
+		try {
+			
+			// 1. 검색조건과 페이징 정보로 적재 실행 이력을 조회한다.
+			return ResponseEntity.ok(analysisLoadService.getAnalysisLoadHistory(searchDto));
+			
+		} catch (IllegalArgumentException e) {
+			return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
+			
+		} catch (Exception e) {
+			return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("적재 실행 이력 조회에 실패했습니다.");
 		}
 	}
 	

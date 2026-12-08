@@ -7,6 +7,8 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import com.kji.scheduler.dto.AnalysisLoadColumnValueDto;
+import com.kji.scheduler.dto.AnalysisLoadHistoryDto;
+import com.kji.scheduler.dto.AnalysisLoadHistorySearchDto;
 import com.kji.scheduler.dto.AnalysisLoadListDto;
 import com.kji.scheduler.dto.AnalysisLoadResultSearchDto;
 import com.kji.scheduler.dto.AnalysisLoadSearchDto;
@@ -149,5 +151,21 @@ public interface AnalysisLoadMapper {
 	int markLoadFailed(
 			@Param("analysisLoadSourceId") Long analysisLoadSourceId,
 			@Param("errorMessage") String errorMessage);
+	
+	/**
+	 * 검색 조건과 페이징 정보로 적재 실행 이력을 조회한다.
+	 *
+	 * @param searchDto 적재 실행 이력 검색 조건과 페이징 정보
+	 * @return 적재 작업별 실행 이력 목록
+	 */
+	List<AnalysisLoadHistoryDto> findAnalysisLoadHistory(AnalysisLoadHistorySearchDto searchDto);
+	
+	/**
+	 * 검색 조건에 맞는 적재 실행 이력의 전체 건수를 조회한다.
+	 *
+	 * @param searchDto 적재 실행 이력 검색 조건
+	 * @return 검색 조건에 맞는 전체 적재 실행 이력 건수
+	 */
+	long countAnalysisLoadHistory(AnalysisLoadHistorySearchDto searchDto);
 	
 }

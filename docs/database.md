@@ -160,6 +160,15 @@ Quartz 데이터 변경은 기존 Scheduler API를 통해 수행한다.
 - 날짜, 적재 상태 및 적재 방식 조건은 페이지를 나누기 전에 적용하며, 목록과 `totalCount`에 같은 조건을 사용한다.
 - 지원하지 않는 적재 상태 또는 적재 방식 값을 전달하면 `400 Bad Request`를 반환한다.
 
+### 적재 실행 이력 조회
+
+- `GET /analysis-load/history`는 적재 작업(`SCHED_ANALYSIS_LOAD_SOURCE`) 한 건을 한 행으로 반환한다. 적재 모델과 버전에 상관없이 모든 적재 작업을 대상으로 한다.
+- `externalApiId`는 Raw Data의 External API와 정확히 일치하는 작업을, `analysisModelId`는 해당 적재 모델의 모든 버전 작업을 조회한다. 둘 다 생략할 수 있다.
+- `status`는 `PENDING`, `RUNNING`, `SUCCESS`, `FAILED`를 지원하며, 생략하면 모든 상태를 조회한다. 그 밖의 값은 `400 Bad Request`를 반환한다.
+- `startDate`, `endDate`는 처리 일시 기준이다. 처리 일시는 종료 일시, 시작 일시, 등록 일시 중 처음 값이 있는 일시이며 응답의 `processedAt`에 담는다. 성공·실패 작업은 종료 일시를 사용하므로 대시보드의 오늘 적재 성공·실패 건수와 같은 기준으로 조회된다.
+- `loadMode`는 적재 대상 관리와 같은 기준으로, 가공 작업에 같은 적재 모델 버전의 자동 적재 상태가 있으면 `AUTO`, 아니면 `MANUAL`이다.
+- 정렬은 처리 일시와 적재 작업 ID의 내림차순이다.
+
 ### 적재 데이터 조회
 
 - 모델 선택에는 기존 `GET /analysis-model/list`를 사용한다.

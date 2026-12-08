@@ -45,7 +45,7 @@ public class SecurityConfig {
 			"/transform-rule/version/detail", "/transform-task/history",
 			"/transform-result/list", "/transform-result/detail",
 			"/analysis-model/list", "/analysis-model/detail", "/analysis-model/versions",
-			"/analysis-model/version/detail", "/analysis-load/list", "/analysis-load/results",
+			"/analysis-model/version/detail", "/analysis-load/list", "/analysis-load/history", "/analysis-load/results",
 			"/ai-analysis/dataset", "/ai-analysis/preview", "/ai-analysis/real-estate/summary"
 	};
 	

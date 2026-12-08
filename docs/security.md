@@ -143,7 +143,7 @@ Spring Security의 역할 기반 접근 제어를 사용한다.
 | 인증 및 스케줄러 | `/auth/me`, `/dashboard/info`, `/jobs/list`, `/jobs/history`, `/scheduler/info` |
 | 데이터 수집 | `/external-api/list`, `/external-api/detail`, `/external-api/paging`, `/external-api/params`, `/external-api/call-history`, `/external-api/call-history/detail`, `/external-api/call-history/attempt-detail`, `/transform-auto-config/list`, `/raw-data/list`, `/raw-data/detail` |
 | 데이터 가공 | `/transform-rule/list`, `/transform-rule/detail`, `/transform-rule/versions`, `/transform-rule/version/detail`, `/transform-task/history`, `/transform-result/list`, `/transform-result/detail` |
-| 데이터 적재 | `/analysis-model/list`, `/analysis-model/detail`, `/analysis-model/versions`, `/analysis-model/version/detail`, `/analysis-load/list`, `/analysis-load/results` |
+| 데이터 적재 | `/analysis-model/list`, `/analysis-model/detail`, `/analysis-model/versions`, `/analysis-model/version/detail`, `/analysis-load/list`, `/analysis-load/history`, `/analysis-load/results` |
 | AI 데이터 분석 | `/ai-analysis/dataset`, `/ai-analysis/preview`, `/ai-analysis/real-estate/summary` |
 
 External API 상세는 기존과 같이 인증값과 비밀번호 대신 설정 여부를 반환한다. 파라미터 조회는 기존에 저장된 Header, Query, Body 설정값을 반환한다. 호출 시도 상세는 기존 마스킹 정책에 따라 저장된 요청 URL과 파라미터를 반환하며, Raw Data 상세에서는 저장된 원본 응답 본문을 조회할 수 있다. 등록·수정·삭제·실행 및 재실행 API의 기존 권한 정책을 유지한다.
