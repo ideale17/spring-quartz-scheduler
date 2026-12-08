@@ -77,18 +77,15 @@ CREATE TABLE sched_external_api (
     api_url VARCHAR(1000) NOT NULL,
     http_method VARCHAR(10) NOT NULL,
     enabled CHAR(1) NOT NULL DEFAULT 'Y',
-
     retry_enabled CHAR(1) NOT NULL DEFAULT 'N',
     max_retry_count INTEGER NOT NULL DEFAULT 0,
     retry_interval_sec INTEGER NOT NULL DEFAULT 0,
-
     auth_type VARCHAR(20) NOT NULL DEFAULT 'NONE',
     auth_location VARCHAR(20),
     auth_key VARCHAR(200),
     auth_value VARCHAR(2000),
     auth_username VARCHAR(200),
     auth_password VARCHAR(2000),
-
     description VARCHAR(500),
     created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -188,6 +185,13 @@ CREATE TABLE sched_external_api_param (
     required_yn CHAR(1) NOT NULL DEFAULT 'N',
     sort_order INTEGER NOT NULL DEFAULT 0,
     description VARCHAR(500),
+    offset_unit VARCHAR(10),
+    offset_value INTEGER DEFAULT 0,
+    repeat_type VARCHAR(10) NOT NULL DEFAULT 'NONE',
+    repeat_unit VARCHAR(10),
+    repeat_start INTEGER,
+    repeat_end INTEGER,
+    repeat_step INTEGER NOT NULL DEFAULT 1,
 
     CONSTRAINT fk_external_api_param_api
         FOREIGN KEY (external_api_id)
@@ -207,7 +211,19 @@ CREATE TABLE sched_external_api_param (
                 'CURRENT_TIME',
                 'CURRENT_DATETIME'
             )
-        )
+        ),
+
+    CONSTRAINT ck_external_api_param_repeat_type
+        CHECK (repeat_type IN ('NONE', 'LIST', 'RANGE')),
+
+    CONSTRAINT ck_external_api_param_repeat_unit
+        CHECK (
+            repeat_unit IS NULL
+            OR repeat_unit IN ('DAY', 'MONTH', 'YEAR')
+        ),
+
+    CONSTRAINT ck_external_api_param_repeat_step
+        CHECK (repeat_step >= 1)
 );
 
 COMMENT ON TABLE sched_external_api_param
@@ -243,50 +259,12 @@ IS '파라미터 표시 및 처리 순서';
 COMMENT ON COLUMN sched_external_api_param.description
 IS '파라미터 설명';
 
+COMMENT ON COLUMN sched_external_api_param.offset_unit
+IS '날짜·시간 이동 단위(MINUTE, HOUR, DAY, MONTH, YEAR). NULL이면 이동하지 않음';
 
--- 1. External API 파라미터의 날짜·시간 오프셋 설정 컬럼을 추가한다.
-ALTER TABLE SCHED_EXTERNAL_API_PARAM
-    ADD COLUMN OFFSET_UNIT VARCHAR(10),
-    ADD COLUMN OFFSET_VALUE INTEGER DEFAULT 0;
+COMMENT ON COLUMN sched_external_api_param.offset_value
+IS '날짜·시간 이동 값. 음수는 과거, 양수는 미래, 0은 현재를 의미함';
 
--- 2. 날짜·시간 오프셋 단위에 대한 설명을 등록한다.
-COMMENT ON COLUMN SCHED_EXTERNAL_API_PARAM.OFFSET_UNIT
-    IS '날짜·시간 이동 단위(MINUTE, HOUR, DAY, MONTH, YEAR). NULL이면 이동하지 않음';
-
--- 3. 날짜·시간 오프셋 값에 대한 설명을 등록한다.
-COMMENT ON COLUMN SCHED_EXTERNAL_API_PARAM.OFFSET_VALUE
-    IS '날짜·시간 이동 값. 음수는 과거, 양수는 미래, 0은 현재를 의미함';
-
-
-
-
--- =========================================================
--- External API 파라미터 반복 설정
--- =========================================================
-
--- 1. External API 파라미터의 반복 설정 컬럼을 추가한다.
-ALTER TABLE sched_external_api_param
-    ADD COLUMN repeat_type VARCHAR(10) NOT NULL DEFAULT 'NONE',
-    ADD COLUMN repeat_unit VARCHAR(10),
-    ADD COLUMN repeat_start INTEGER,
-    ADD COLUMN repeat_end INTEGER,
-    ADD COLUMN repeat_step INTEGER NOT NULL DEFAULT 1;
-
--- 2. 반복 방식과 반복 단위에 대한 제약조건을 추가한다.
-ALTER TABLE sched_external_api_param
-    ADD CONSTRAINT ck_external_api_param_repeat_type
-        CHECK (repeat_type IN ('NONE', 'LIST', 'RANGE')),
-
-    ADD CONSTRAINT ck_external_api_param_repeat_unit
-        CHECK (
-            repeat_unit IS NULL
-            OR repeat_unit IN ('DAY', 'MONTH', 'YEAR')
-        ),
-
-    ADD CONSTRAINT ck_external_api_param_repeat_step
-        CHECK (repeat_step >= 1);
-
--- 3. 반복 설정 컬럼의 설명을 등록한다.
 COMMENT ON COLUMN sched_external_api_param.repeat_type
 IS '반복 방식(NONE, LIST, RANGE)';
 
@@ -341,7 +319,6 @@ COMMENT ON COLUMN sched_external_api_param_repeat_value.sort_order
 IS '반복 목록 처리 순서';
 
 
-
 -- =========================================================
 -- External API 실행 단위 이력
 -- =========================================================
@@ -350,22 +327,34 @@ CREATE TABLE sched_external_api_exec_log (
     execution_id VARCHAR(36) PRIMARY KEY,
     external_api_id BIGINT NOT NULL,
     fire_instance_id VARCHAR(200),
-
     started_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     finished_at TIMESTAMP(6),
     run_millis BIGINT,
-
     status VARCHAR(20) NOT NULL,
     error_message VARCHAR(2000),
-
     created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reprocess_mode VARCHAR(20),
+    source_execution_id VARCHAR(36),
 
     CONSTRAINT fk_external_api_exec_log_api
         FOREIGN KEY (external_api_id)
         REFERENCES sched_external_api (external_api_id),
 
     CONSTRAINT ck_external_api_exec_log_status
-        CHECK (status IN ('RUNNING', 'SUCCESS', 'FAILED'))
+        CHECK (status IN ('RUNNING', 'SUCCESS', 'FAILED')),
+
+    CONSTRAINT ck_external_api_exec_reprocess
+        CHECK (
+            (reprocess_mode IS NULL AND source_execution_id IS NULL)
+            OR
+            (reprocess_mode IN ('RESUME', 'RESTART')
+                AND source_execution_id IS NOT NULL
+                AND source_execution_id <> execution_id)
+        ),
+
+    CONSTRAINT fk_external_api_exec_source
+        FOREIGN KEY (source_execution_id)
+        REFERENCES sched_external_api_exec_log (execution_id)
 );
 
 COMMENT ON TABLE sched_external_api_exec_log
@@ -398,90 +387,86 @@ IS 'External API 실행 실패 시 오류 메시지';
 COMMENT ON COLUMN sched_external_api_exec_log.created_at
 IS '로그 생성 일시';
 
+COMMENT ON COLUMN sched_external_api_exec_log.reprocess_mode
+IS '재처리 방식(RESUME, RESTART). 일반 실행 시 NULL';
+
+COMMENT ON COLUMN sched_external_api_exec_log.source_execution_id
+IS '직접 재처리한 이전 실행 식별자. 일반 실행 시 NULL';
+
+CREATE INDEX idx_external_api_exec_source
+    ON sched_external_api_exec_log (source_execution_id);
+
 
 -- =========================================================
--- External API 호출 이력
+-- External API 실제 요청 정보
 -- =========================================================
 
-CREATE TABLE sched_external_api_call_log (
-    api_call_log_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    external_api_id BIGINT NOT NULL,
-    fire_instance_id VARCHAR(200),
-    execution_id VARCHAR(36),
-    request_sequence INTEGER NOT NULL DEFAULT 1,
-    attempt_no INTEGER NOT NULL DEFAULT 1,
-    http_status INTEGER,
-    started_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    finished_at TIMESTAMP(6),
-    run_millis BIGINT,
-    status VARCHAR(20) NOT NULL,
-    error_message VARCHAR(2000),
-    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE sched_external_api_request (
+    request_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    execution_id VARCHAR(36) NOT NULL,
+    request_sequence INTEGER NOT NULL,
+    page_no INTEGER,
+    request_method VARCHAR(10) NOT NULL,
+    request_url VARCHAR(2000),
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    combination_no INTEGER,
+    original_request_id BIGINT,
+
+    CONSTRAINT fk_external_api_request_exec
+        FOREIGN KEY (execution_id)
+        REFERENCES sched_external_api_exec_log (execution_id),
+
+    CONSTRAINT uk_external_api_request_sequence
+        UNIQUE (execution_id, request_sequence),
+
+    CONSTRAINT ck_external_api_request_sequence
+        CHECK (request_sequence >= 1),
+
+    CONSTRAINT ck_external_api_request_combination
+        CHECK (combination_no > 0),
+
+    CONSTRAINT fk_external_api_request_original
+        FOREIGN KEY (original_request_id)
+        REFERENCES sched_external_api_request (request_id)
 );
 
-COMMENT ON TABLE sched_external_api_call_log
-IS 'External API 호출 이력';
+COMMENT ON TABLE sched_external_api_request
+IS 'External API 실행 중 확정된 논리적 HTTP 요청 이력';
 
-COMMENT ON COLUMN sched_external_api_call_log.api_call_log_id
-IS 'External API 호출 로그 식별자';
+COMMENT ON COLUMN sched_external_api_request.request_id
+IS '논리적 HTTP 요청 식별자';
 
-COMMENT ON COLUMN sched_external_api_call_log.external_api_id
-IS 'External API 식별자';
+COMMENT ON COLUMN sched_external_api_request.execution_id
+IS 'External API 실행 이력 식별자';
 
-COMMENT ON COLUMN sched_external_api_call_log.fire_instance_id
-IS 'Quartz 실행 인스턴스 식별자';
+COMMENT ON COLUMN sched_external_api_request.request_sequence
+IS '실행 내 논리적 HTTP 요청 순번. 재시도 시 동일 요청 유지';
 
-COMMENT ON COLUMN sched_external_api_call_log.execution_id
-IS 'External API 1회 실행 단위를 식별하는 ID';
+COMMENT ON COLUMN sched_external_api_request.page_no
+IS '실제 요청 페이지 번호. 페이징 미사용 시 NULL';
 
-COMMENT ON COLUMN sched_external_api_call_log.request_sequence
-IS 'External API 실행 내 논리적 HTTP 요청 순번. 재시도 시 동일 순번 유지';
+COMMENT ON COLUMN sched_external_api_request.request_method
+IS '실제 호출 HTTP Method';
 
-COMMENT ON COLUMN sched_external_api_call_log.attempt_no
-IS 'External API 호출 시도 번호(1: 최초 호출, 2 이상: 재시도)';
+COMMENT ON COLUMN sched_external_api_request.request_url
+IS '민감정보를 제거한 요청 URL. Query 문자열은 저장하지 않음';
 
-COMMENT ON COLUMN sched_external_api_call_log.http_status
-IS 'HTTP 응답 상태 코드';
+COMMENT ON COLUMN sched_external_api_request.created_at
+IS '요청 이력 생성 일시';
 
-COMMENT ON COLUMN sched_external_api_call_log.started_at
-IS 'API 호출 시작 일시';
+COMMENT ON COLUMN sched_external_api_request.combination_no
+IS '1부터 시작하는 파라미터 조합 순번. 과거 실행은 NULL';
 
-COMMENT ON COLUMN sched_external_api_call_log.finished_at
-IS 'API 호출 종료 일시';
+COMMENT ON COLUMN sched_external_api_request.original_request_id
+IS '과거 실제 요청을 재호출한 경우 그 요청 ID. 미실행 요청의 신규 호출은 NULL';
 
-COMMENT ON COLUMN sched_external_api_call_log.run_millis
-IS 'API 호출 소요 시간(ms)';
+-- 실행 내 조합·페이지 위치별 요청 조회
+CREATE INDEX idx_external_api_request_position
+    ON sched_external_api_request (execution_id, combination_no, page_no);
 
-COMMENT ON COLUMN sched_external_api_call_log.status
-IS 'API 호출 상태';
-
-COMMENT ON COLUMN sched_external_api_call_log.error_message
-IS 'API 호출 실패 시 오류 메시지';
-
-COMMENT ON COLUMN sched_external_api_call_log.created_at
-IS '로그 생성 일시';
-
-ALTER TABLE sched_external_api_call_log
-ADD COLUMN page_no INTEGER;
-
-COMMENT ON COLUMN sched_external_api_call_log.page_no
-IS '실제 External API 요청에 사용한 페이지 번호. 페이징 미사용 시 NULL';
-
-
--- External API 호출 당시 요청 정보를 저장할 컬럼을 추가한다.
-ALTER TABLE sched_external_api_call_log
-    ADD COLUMN request_method VARCHAR(10),
-    ADD COLUMN request_url VARCHAR(2000),
-    ADD COLUMN request_params JSONB;
-
-COMMENT ON COLUMN sched_external_api_call_log.request_method
-IS '실제 HTTP 호출에 사용한 Method(GET, POST 등)';
-
-COMMENT ON COLUMN sched_external_api_call_log.request_url
-IS 'HTTP 호출 당시 요청 URL. 인증정보 등 민감정보를 제거한 값';
-
-COMMENT ON COLUMN sched_external_api_call_log.request_params
-IS 'HTTP 호출 당시 Query와 Body 파라미터(JSONB). 민감정보 마스킹 후 저장';
+-- 재처리 원본 요청별 재호출 이력 조회
+CREATE INDEX idx_external_api_request_original
+    ON sched_external_api_request (original_request_id);
 
 
 -- =========================================================
@@ -496,10 +481,15 @@ CREATE TABLE sched_collect_raw_data (
     response_body     TEXT,
     content_type      VARCHAR(100),
     collected_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    request_id        BIGINT,
 
     CONSTRAINT fk_collect_raw_data_api
         FOREIGN KEY (external_api_id)
-        REFERENCES sched_external_api (external_api_id)
+        REFERENCES sched_external_api (external_api_id),
+
+    CONSTRAINT fk_collect_raw_data_request
+        FOREIGN KEY (request_id)
+        REFERENCES sched_external_api_request (request_id)
 );
 
 COMMENT ON TABLE sched_collect_raw_data
@@ -526,11 +516,17 @@ IS 'External API 응답 Content-Type';
 COMMENT ON COLUMN sched_collect_raw_data.collected_at
 IS '원본 데이터 수집 일시';
 
+COMMENT ON COLUMN sched_collect_raw_data.request_id
+IS '원본 응답 데이터가 속한 논리적 HTTP 요청 식별자';
+
 CREATE INDEX idx_collect_raw_data_execution_id
     ON sched_collect_raw_data (execution_id);
 
 CREATE INDEX idx_collect_raw_data_api_collected_at
     ON sched_collect_raw_data (external_api_id, collected_at);
+
+CREATE INDEX idx_collect_raw_data_request
+    ON sched_collect_raw_data (request_id);
 
 
 -- =========================================================
@@ -539,24 +535,17 @@ CREATE INDEX idx_collect_raw_data_api_collected_at
 
 CREATE TABLE sched_external_api_paging (
     external_api_id BIGINT PRIMARY KEY,
-
     enabled CHAR(1) NOT NULL DEFAULT 'N',
-
     pagination_type VARCHAR(30) NOT NULL,
     termination_type VARCHAR(30) NOT NULL,
-
     page_param_location VARCHAR(20) NOT NULL,
     page_param_name VARCHAR(100) NOT NULL,
     page_start INTEGER NOT NULL DEFAULT 1,
-
     size_param_location VARCHAR(20) NOT NULL,
     size_param_name VARCHAR(100) NOT NULL,
     page_size INTEGER NOT NULL,
-
     total_count_path VARCHAR(500) NOT NULL,
-
     max_request_count INTEGER NOT NULL DEFAULT 100,
-
     created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -684,6 +673,65 @@ IS '가공 규칙 수정 일시';
 
 
 -- =========================================================
+-- 분석 모델 기본 정보 (Data Loading)
+-- =========================================================
+
+CREATE TABLE sched_analysis_model (
+    analysis_model_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    model_name VARCHAR(100) NOT NULL,
+    description VARCHAR(500),
+    target_schema VARCHAR(100) NOT NULL DEFAULT 'public',
+    target_table VARCHAR(100) NOT NULL,
+    enabled CHAR(1) NOT NULL DEFAULT 'Y',
+    current_version INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT uq_analysis_model_name
+        UNIQUE (model_name),
+
+    CONSTRAINT uq_analysis_model_target
+        UNIQUE (target_schema, target_table),
+
+    CONSTRAINT ck_analysis_model_enabled
+        CHECK (enabled IN ('Y', 'N')),
+
+    CONSTRAINT ck_analysis_model_version
+        CHECK (current_version >= 1)
+);
+
+COMMENT ON TABLE sched_analysis_model
+IS '분석 모델 기본 정보 및 분석 데이터 적재 대상 테이블 관리';
+
+COMMENT ON COLUMN sched_analysis_model.analysis_model_id
+IS '분석 모델 식별자';
+
+COMMENT ON COLUMN sched_analysis_model.model_name
+IS '분석 모델명';
+
+COMMENT ON COLUMN sched_analysis_model.description
+IS '분석 모델 설명';
+
+COMMENT ON COLUMN sched_analysis_model.target_schema
+IS '분석 데이터가 저장될 DB 스키마명';
+
+COMMENT ON COLUMN sched_analysis_model.target_table
+IS '분석 데이터가 저장될 대상 테이블명';
+
+COMMENT ON COLUMN sched_analysis_model.enabled
+IS '분석 모델 사용 여부(Y: 사용, N: 미사용)';
+
+COMMENT ON COLUMN sched_analysis_model.current_version
+IS '현재 사용 중인 분석 모델 버전 번호';
+
+COMMENT ON COLUMN sched_analysis_model.created_at
+IS '분석 모델 등록 일시';
+
+COMMENT ON COLUMN sched_analysis_model.updated_at
+IS '분석 모델 최종 수정 일시';
+
+
+-- =========================================================
 -- External API 자동 가공 규칙 연결 설정
 -- =========================================================
 
@@ -691,6 +739,7 @@ CREATE TABLE sched_transform_auto_config (
     auto_config_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     external_api_id BIGINT NOT NULL,
     transform_rule_id BIGINT NOT NULL,
+    analysis_model_id BIGINT,
     enabled CHAR(1) NOT NULL DEFAULT 'Y',
     created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -702,6 +751,10 @@ CREATE TABLE sched_transform_auto_config (
     CONSTRAINT fk_transform_auto_config_rule
         FOREIGN KEY (transform_rule_id)
         REFERENCES sched_transform_rule (transform_rule_id),
+
+    CONSTRAINT fk_transform_auto_config_model
+        FOREIGN KEY (analysis_model_id)
+        REFERENCES sched_analysis_model (analysis_model_id),
 
     CONSTRAINT uq_transform_auto_config_api_rule
         UNIQUE (external_api_id, transform_rule_id),
@@ -721,6 +774,9 @@ IS 'External API 식별자';
 
 COMMENT ON COLUMN sched_transform_auto_config.transform_rule_id
 IS '연결된 가공 규칙 식별자';
+
+COMMENT ON COLUMN sched_transform_auto_config.analysis_model_id
+IS '자동 적재 모델 식별자. 이 API의 가공 규칙에 연결한 적재 모델(NULL: 자동 적재 미설정)';
 
 COMMENT ON COLUMN sched_transform_auto_config.enabled
 IS '자동 가공 사용 여부(Y/N)';
@@ -785,13 +841,63 @@ IS '규칙 버전 생성 일시';
 
 
 -- =========================================================
+-- 분석 모델 버전 (Data Loading)
+-- =========================================================
+
+CREATE TABLE sched_analysis_model_version (
+    analysis_model_version_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    analysis_model_id BIGINT NOT NULL,
+    version_no INTEGER NOT NULL,
+    transform_rule_version_id BIGINT NOT NULL,
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_analysis_model_version_model
+        FOREIGN KEY (analysis_model_id)
+        REFERENCES sched_analysis_model (analysis_model_id),
+
+    CONSTRAINT fk_analysis_model_version_transform
+        FOREIGN KEY (transform_rule_version_id)
+        REFERENCES sched_transform_rule_version (transform_rule_version_id),
+
+    CONSTRAINT uq_analysis_model_version
+        UNIQUE (analysis_model_id, version_no),
+
+    CONSTRAINT ck_analysis_model_version_no
+        CHECK (version_no >= 1)
+);
+
+CREATE INDEX idx_analysis_model_version_transform
+    ON sched_analysis_model_version (transform_rule_version_id);
+
+COMMENT ON TABLE sched_analysis_model_version
+IS '분석 모델 버전별 설정 및 사용할 가공 규칙 버전 관리';
+
+COMMENT ON COLUMN sched_analysis_model_version.analysis_model_version_id
+IS '분석 모델 버전 식별자';
+
+COMMENT ON COLUMN sched_analysis_model_version.analysis_model_id
+IS '분석 모델 식별자';
+
+COMMENT ON COLUMN sched_analysis_model_version.version_no
+IS '분석 모델 버전 번호';
+
+COMMENT ON COLUMN sched_analysis_model_version.transform_rule_version_id
+IS '분석 데이터 생성에 사용할 가공 규칙 버전 식별자';
+
+COMMENT ON COLUMN sched_analysis_model_version.created_at
+IS '분석 모델 버전 생성 일시';
+
+
+-- =========================================================
 -- Raw Data 가공 규칙 추출 필드
 -- =========================================================
 
 CREATE TABLE sched_transform_rule_field (
     transform_field_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     transform_rule_version_id BIGINT NOT NULL,
-    source_path VARCHAR(1000) NOT NULL,
+    source_paths JSONB NOT NULL,
+    transform_type VARCHAR(30) NOT NULL DEFAULT 'DIRECT',
+    separator VARCHAR(20),
     target_name VARCHAR(100) NOT NULL,
     data_type VARCHAR(20) NOT NULL,
     value_format VARCHAR(100),
@@ -822,8 +928,21 @@ CREATE TABLE sched_transform_rule_field (
     CONSTRAINT ck_transform_rule_field_sort
         CHECK (sort_order >= 0),
 
-    CONSTRAINT ck_transform_rule_field_source_path
-        CHECK (LENGTH(TRIM(source_path)) > 0),
+    CONSTRAINT ck_transform_rule_field_source_paths
+        CHECK (
+            jsonb_typeof(source_paths) = 'array'
+            AND jsonb_array_length(source_paths) > 0
+        ),
+    CONSTRAINT ck_transform_rule_field_transform_type
+        CHECK (transform_type IN ('DIRECT', 'CONCAT', 'DATE_COMBINE')),
+    CONSTRAINT ck_transform_rule_field_transform_input
+        CHECK (
+            (transform_type = 'DIRECT' AND jsonb_array_length(source_paths) = 1)
+            OR (transform_type = 'CONCAT' AND jsonb_array_length(source_paths) >= 2
+                AND data_type = 'STRING' AND separator IS NOT NULL)
+            OR (transform_type = 'DATE_COMBINE' AND jsonb_array_length(source_paths) = 3
+                AND data_type = 'STRING' AND separator IS NULL)
+        ),
 
     CONSTRAINT ck_transform_rule_field_target_name
         CHECK (LENGTH(TRIM(target_name)) > 0)
@@ -838,8 +957,14 @@ IS '가공 규칙 추출 필드 식별자';
 COMMENT ON COLUMN sched_transform_rule_field.transform_rule_version_id
 IS '가공 규칙 버전 식별자';
 
-COMMENT ON COLUMN sched_transform_rule_field.source_path
-IS '반복 대상 기준 원본 데이터 추출 경로';
+COMMENT ON COLUMN sched_transform_rule_field.source_paths
+IS '원본 데이터 경로 배열. DIRECT 1개, CONCAT 2개 이상, DATE_COMBINE 연·월·일 3개';
+
+COMMENT ON COLUMN sched_transform_rule_field.transform_type
+IS '가공 방식(DIRECT, CONCAT, DATE_COMBINE)';
+
+COMMENT ON COLUMN sched_transform_rule_field.separator
+IS 'CONCAT 원본 필드 간 구분자(빈 문자열 허용)';
 
 COMMENT ON COLUMN sched_transform_rule_field.target_name
 IS '가공 결과 출력 필드명';
@@ -869,6 +994,9 @@ CREATE TABLE sched_transform_task (
     transform_task_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     raw_data_id BIGINT NOT NULL,
     transform_rule_version_id BIGINT NOT NULL,
+    analysis_model_version_id BIGINT,
+    auto_load_status VARCHAR(20),
+    auto_load_error_message VARCHAR(2000),
     request_type VARCHAR(20) NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
     attempt_count INTEGER NOT NULL DEFAULT 0,
@@ -886,11 +1014,21 @@ CREATE TABLE sched_transform_task (
         FOREIGN KEY (transform_rule_version_id)
         REFERENCES sched_transform_rule_version (transform_rule_version_id),
 
+    CONSTRAINT fk_transform_task_load_model_version
+        FOREIGN KEY (analysis_model_version_id)
+        REFERENCES sched_analysis_model_version (analysis_model_version_id),
+
     CONSTRAINT ck_transform_task_request_type
     	CHECK (request_type IN ('SCHEDULED', 'MANUAL')),
 
     CONSTRAINT ck_transform_task_status
         CHECK (status IN ('PENDING', 'RUNNING', 'SUCCESS', 'FAILED')),
+
+    CONSTRAINT ck_transform_task_auto_load_status
+        CHECK (auto_load_status IS NULL OR (
+            analysis_model_version_id IS NOT NULL AND status = 'SUCCESS'
+            AND auto_load_status IN ('PENDING', 'REGISTERED', 'ALREADY_REGISTERED', 'FAILED')
+        )),
 
     CONSTRAINT ck_transform_task_attempt_count
         CHECK (attempt_count >= 0)
@@ -907,6 +1045,15 @@ IS '가공 대상 원본 데이터 식별자';
 
 COMMENT ON COLUMN sched_transform_task.transform_rule_version_id
 IS '가공 작업 등록 시 확정한 규칙 버전 식별자';
+
+COMMENT ON COLUMN sched_transform_task.analysis_model_version_id
+IS '자동 적재 모델 버전 식별자. 가공 작업 등록 시 확정한 적재 모델 버전(NULL: 자동 적재 대상 아님)';
+
+COMMENT ON COLUMN sched_transform_task.auto_load_status
+IS '자동 적재 작업 등록 상태(PENDING: 등록 대기, REGISTERED: 등록 완료, ALREADY_REGISTERED: 동일 모델 버전과 Raw Data의 작업이 이미 등록됨, FAILED: 등록 실패). 실제 적재 처리 상태는 sched_analysis_load_source.status에서 관리한다.';
+
+COMMENT ON COLUMN sched_transform_task.auto_load_error_message
+IS '자동 적재 작업 등록 실패 시 오류 메시지. 실제 적재 처리 오류는 sched_analysis_load_source.error_message에서 관리한다.';
 
 COMMENT ON COLUMN sched_transform_task.request_type
 IS '가공 작업 요청 유형(SCHEDULED, MANUAL)';
@@ -937,6 +1084,10 @@ IS '가공 작업 상태 변경 일시';
 CREATE INDEX idx_transform_task_pending
     ON sched_transform_task (created_at, transform_task_id)
     WHERE status = 'PENDING';
+
+CREATE INDEX idx_transform_task_auto_load_pending
+    ON sched_transform_task (transform_task_id)
+    WHERE auto_load_status = 'PENDING';
 
 -- 원본 데이터별 가공 이력 조회
 CREATE INDEX idx_transform_task_raw_data
@@ -992,52 +1143,93 @@ IS '가공 결과 저장 일시';
 
 
 -- =========================================================
--- External API 실제 요청 정보
+-- External API 호출 이력
 -- =========================================================
 
-CREATE TABLE sched_external_api_request (
-    request_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    execution_id VARCHAR(36) NOT NULL,
-    request_sequence INTEGER NOT NULL,
-    page_no INTEGER,
-    request_method VARCHAR(10) NOT NULL,
-    request_url VARCHAR(2000),
+CREATE TABLE sched_external_api_call_log (
+    api_call_log_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    external_api_id BIGINT NOT NULL,
+    fire_instance_id VARCHAR(200),
+    execution_id VARCHAR(36),
+    request_sequence INTEGER NOT NULL DEFAULT 1,
+    attempt_no INTEGER NOT NULL DEFAULT 1,
+    http_status INTEGER,
+    started_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    finished_at TIMESTAMP(6),
+    run_millis BIGINT,
+    status VARCHAR(20) NOT NULL,
+    error_message VARCHAR(2000),
     created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    page_no INTEGER,
+    request_method VARCHAR(10),
+    request_url VARCHAR(2000),
+    request_params JSONB,
+    request_id BIGINT,
 
-    CONSTRAINT fk_external_api_request_exec
-        FOREIGN KEY (execution_id)
-        REFERENCES sched_external_api_exec_log (execution_id),
-
-    CONSTRAINT uk_external_api_request_sequence
-        UNIQUE (execution_id, request_sequence),
-
-    CONSTRAINT ck_external_api_request_sequence
-        CHECK (request_sequence >= 1)
+    CONSTRAINT fk_external_api_call_request
+        FOREIGN KEY (request_id)
+        REFERENCES sched_external_api_request (request_id)
 );
 
-COMMENT ON TABLE sched_external_api_request
-IS 'External API 실행 중 확정된 논리적 HTTP 요청 이력';
+COMMENT ON TABLE sched_external_api_call_log
+IS 'External API 호출 이력';
 
-COMMENT ON COLUMN sched_external_api_request.request_id
+COMMENT ON COLUMN sched_external_api_call_log.api_call_log_id
+IS 'External API 호출 로그 식별자';
+
+COMMENT ON COLUMN sched_external_api_call_log.external_api_id
+IS 'External API 식별자';
+
+COMMENT ON COLUMN sched_external_api_call_log.fire_instance_id
+IS 'Quartz 실행 인스턴스 식별자';
+
+COMMENT ON COLUMN sched_external_api_call_log.execution_id
+IS 'External API 1회 실행 단위를 식별하는 ID';
+
+COMMENT ON COLUMN sched_external_api_call_log.request_sequence
+IS 'External API 실행 내 논리적 HTTP 요청 순번. 재시도 시 동일 순번 유지';
+
+COMMENT ON COLUMN sched_external_api_call_log.attempt_no
+IS 'External API 호출 시도 번호(1: 최초 호출, 2 이상: 재시도)';
+
+COMMENT ON COLUMN sched_external_api_call_log.http_status
+IS 'HTTP 응답 상태 코드';
+
+COMMENT ON COLUMN sched_external_api_call_log.started_at
+IS 'API 호출 시작 일시';
+
+COMMENT ON COLUMN sched_external_api_call_log.finished_at
+IS 'API 호출 종료 일시';
+
+COMMENT ON COLUMN sched_external_api_call_log.run_millis
+IS 'API 호출 소요 시간(ms)';
+
+COMMENT ON COLUMN sched_external_api_call_log.status
+IS 'API 호출 상태';
+
+COMMENT ON COLUMN sched_external_api_call_log.error_message
+IS 'API 호출 실패 시 오류 메시지';
+
+COMMENT ON COLUMN sched_external_api_call_log.created_at
+IS '로그 생성 일시';
+
+COMMENT ON COLUMN sched_external_api_call_log.page_no
+IS '실제 External API 요청에 사용한 페이지 번호. 페이징 미사용 시 NULL';
+
+COMMENT ON COLUMN sched_external_api_call_log.request_method
+IS '실제 HTTP 호출에 사용한 Method(GET, POST 등)';
+
+COMMENT ON COLUMN sched_external_api_call_log.request_url
+IS 'HTTP 호출 당시 요청 URL. 인증정보 등 민감정보를 제거한 값';
+
+COMMENT ON COLUMN sched_external_api_call_log.request_params
+IS 'HTTP 호출 당시 Query와 Body 파라미터(JSONB). 민감정보 마스킹 후 저장';
+
+COMMENT ON COLUMN sched_external_api_call_log.request_id
 IS '논리적 HTTP 요청 식별자';
 
-COMMENT ON COLUMN sched_external_api_request.execution_id
-IS 'External API 실행 이력 식별자';
-
-COMMENT ON COLUMN sched_external_api_request.request_sequence
-IS '실행 내 논리적 HTTP 요청 순번. 재시도 시 동일 요청 유지';
-
-COMMENT ON COLUMN sched_external_api_request.page_no
-IS '실제 요청 페이지 번호. 페이징 미사용 시 NULL';
-
-COMMENT ON COLUMN sched_external_api_request.request_method
-IS '실제 호출 HTTP Method';
-
-COMMENT ON COLUMN sched_external_api_request.request_url
-IS '민감정보를 제거한 요청 URL. Query 문자열은 저장하지 않음';
-
-COMMENT ON COLUMN sched_external_api_request.created_at
-IS '요청 이력 생성 일시';
+CREATE INDEX idx_external_api_call_request
+    ON sched_external_api_call_log (request_id);
 
 
 -- =========================================================
@@ -1094,73 +1286,9 @@ ON sched_external_api_request_param (request_id);
 
 
 
--- 1. HTTP 호출 이력에 요청 식별자를 추가한다.
-ALTER TABLE SCHED_EXTERNAL_API_CALL_LOG
-ADD COLUMN REQUEST_ID BIGINT;
-
--- 2. Raw Data에 요청 식별자를 추가한다.
-ALTER TABLE SCHED_COLLECT_RAW_DATA
-ADD COLUMN REQUEST_ID BIGINT;
-
--- 3. CALL_LOG와 REQUEST의 외래키를 설정한다.
-ALTER TABLE SCHED_EXTERNAL_API_CALL_LOG
-ADD CONSTRAINT FK_EXTERNAL_API_CALL_REQUEST
-FOREIGN KEY (REQUEST_ID)
-REFERENCES SCHED_EXTERNAL_API_REQUEST (REQUEST_ID);
-
--- 4. RAW_DATA와 REQUEST의 외래키를 설정한다.
-ALTER TABLE SCHED_COLLECT_RAW_DATA
-ADD CONSTRAINT FK_COLLECT_RAW_DATA_REQUEST
-FOREIGN KEY (REQUEST_ID)
-REFERENCES SCHED_EXTERNAL_API_REQUEST (REQUEST_ID);
-
--- 5. 컬럼 설명을 등록한다.
-COMMENT ON COLUMN SCHED_EXTERNAL_API_CALL_LOG.REQUEST_ID
-IS '논리적 HTTP 요청 식별자';
-
-COMMENT ON COLUMN SCHED_COLLECT_RAW_DATA.REQUEST_ID
-IS '원본 응답 데이터가 속한 논리적 HTTP 요청 식별자';
-
--- 6. 요청별 조회를 위한 인덱스를 생성한다.
-CREATE INDEX IDX_EXTERNAL_API_CALL_REQUEST
-ON SCHED_EXTERNAL_API_CALL_LOG (REQUEST_ID);
-
-CREATE INDEX IDX_COLLECT_RAW_DATA_REQUEST
-ON SCHED_COLLECT_RAW_DATA (REQUEST_ID);
-
-
-
 -- External API 재처리(RESUME/RESTART) 및 실행 설정 스냅샷
 
--- 1. 실행 이력에 재처리 유형과 직접 원본 실행 식별자를 추가한다.
-ALTER TABLE sched_external_api_exec_log
-    ADD COLUMN reprocess_mode VARCHAR(20),
-    ADD COLUMN source_execution_id VARCHAR(36);
-
-ALTER TABLE sched_external_api_exec_log
-    ADD CONSTRAINT ck_external_api_exec_reprocess
-    CHECK (
-        (reprocess_mode IS NULL AND source_execution_id IS NULL)
-        OR
-        (reprocess_mode IN ('RESUME', 'RESTART')
-            AND source_execution_id IS NOT NULL
-            AND source_execution_id <> execution_id)
-    );
-
-ALTER TABLE sched_external_api_exec_log
-    ADD CONSTRAINT fk_external_api_exec_source
-    FOREIGN KEY (source_execution_id)
-    REFERENCES sched_external_api_exec_log (execution_id);
-
-CREATE INDEX idx_external_api_exec_source
-    ON sched_external_api_exec_log (source_execution_id);
-
-COMMENT ON COLUMN sched_external_api_exec_log.reprocess_mode
-    IS '재처리 방식(RESUME, RESTART). 일반 실행 시 NULL';
-COMMENT ON COLUMN sched_external_api_exec_log.source_execution_id
-    IS '직접 재처리한 이전 실행 식별자. 일반 실행 시 NULL';
-
--- 2. 최초 실행의 설정을 변경 불가능한 논리적 스냅샷으로 보관한다.
+-- 최초 실행의 설정을 변경 불가능한 논리적 스냅샷으로 보관한다.
 --    스냅샷 데이터의 불변성은 서비스 권한 및 UPDATE/DELETE 제한 정책으로 보장한다.
 CREATE TABLE sched_external_api_exec_snapshot (
     execution_id VARCHAR(36) PRIMARY KEY,
@@ -1191,33 +1319,8 @@ COMMENT ON COLUMN sched_external_api_exec_snapshot.snapshot_data
 COMMENT ON COLUMN sched_external_api_exec_snapshot.created_at
     IS '설정 스냅샷 생성 시각';
 
--- 3. 논리적 요청에 조합 위치와 재처리 원본 요청 연결 정보를 추가한다.
-ALTER TABLE sched_external_api_request
-    ADD COLUMN combination_no INTEGER,
-    ADD COLUMN original_request_id BIGINT;
 
-ALTER TABLE sched_external_api_request
-    ADD CONSTRAINT ck_external_api_request_combination
-    CHECK (combination_no > 0);
 
-ALTER TABLE sched_external_api_request
-    ADD CONSTRAINT fk_external_api_request_original
-    FOREIGN KEY (original_request_id)
-    REFERENCES sched_external_api_request (request_id);
-
-CREATE INDEX idx_external_api_request_position
-    ON sched_external_api_request (execution_id, combination_no, page_no);
-
-CREATE INDEX idx_external_api_request_original
-    ON sched_external_api_request (original_request_id);
-
-COMMENT ON COLUMN sched_external_api_request.combination_no
-    IS '1부터 시작하는 파라미터 조합 순번. 과거 실행은 NULL';
-COMMENT ON COLUMN sched_external_api_request.original_request_id
-    IS '과거 실제 요청을 재호출한 경우 그 요청 ID. 미실행 요청의 신규 호출은 NULL';
-
-    
-    
 -- =========================================================
 -- Data Loading
 -- 분석 모델 및 관계형 데이터 적재
@@ -1225,119 +1328,13 @@ COMMENT ON COLUMN sched_external_api_request.original_request_id
 -- PostgreSQL
 -- 신규 공통 테이블 4개 + 부동산 분석 테이블 1개
 --
--- 기존 Transform 테이블은 변경하지 않는다.
--- 테이블 생성 순서: 모델 → 버전 → 필드 → 적재 → 업무 데이터
+-- 분석 모델과 모델 버전은 가공 설정·가공 작업이 참조하므로
+-- Raw Data 가공 영역에서 먼저 생성한다.
+-- 테이블 생성 순서: 필드 → 적재 → 업무 데이터
 -- =========================================================
 
 -- =========================================================
--- 1. 분석 모델 기본 정보
--- =========================================================
-
-CREATE TABLE sched_analysis_model (
-    analysis_model_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    model_name VARCHAR(100) NOT NULL,
-    description VARCHAR(500),
-    target_schema VARCHAR(100) NOT NULL DEFAULT 'public',
-    target_table VARCHAR(100) NOT NULL,
-    enabled CHAR(1) NOT NULL DEFAULT 'Y',
-    current_version INTEGER NOT NULL DEFAULT 1,
-    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT uq_analysis_model_name
-        UNIQUE (model_name),
-
-    CONSTRAINT uq_analysis_model_target
-        UNIQUE (target_schema, target_table),
-
-    CONSTRAINT ck_analysis_model_enabled
-        CHECK (enabled IN ('Y', 'N')),
-
-    CONSTRAINT ck_analysis_model_version
-        CHECK (current_version >= 1)
-);
-
-COMMENT ON TABLE sched_analysis_model
-IS '분석 모델 기본 정보 및 분석 데이터 적재 대상 테이블 관리';
-
-COMMENT ON COLUMN sched_analysis_model.analysis_model_id
-IS '분석 모델 식별자';
-
-COMMENT ON COLUMN sched_analysis_model.model_name
-IS '분석 모델명';
-
-COMMENT ON COLUMN sched_analysis_model.description
-IS '분석 모델 설명';
-
-COMMENT ON COLUMN sched_analysis_model.target_schema
-IS '분석 데이터가 저장될 DB 스키마명';
-
-COMMENT ON COLUMN sched_analysis_model.target_table
-IS '분석 데이터가 저장될 대상 테이블명';
-
-COMMENT ON COLUMN sched_analysis_model.enabled
-IS '분석 모델 사용 여부(Y: 사용, N: 미사용)';
-
-COMMENT ON COLUMN sched_analysis_model.current_version
-IS '현재 사용 중인 분석 모델 버전 번호';
-
-COMMENT ON COLUMN sched_analysis_model.created_at
-IS '분석 모델 등록 일시';
-
-COMMENT ON COLUMN sched_analysis_model.updated_at
-IS '분석 모델 최종 수정 일시';
-
-
--- =========================================================
--- 2. 분석 모델 버전
--- =========================================================
-
-CREATE TABLE sched_analysis_model_version (
-    analysis_model_version_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    analysis_model_id BIGINT NOT NULL,
-    version_no INTEGER NOT NULL,
-    transform_rule_version_id BIGINT NOT NULL,
-    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT fk_analysis_model_version_model
-        FOREIGN KEY (analysis_model_id)
-        REFERENCES sched_analysis_model (analysis_model_id),
-
-    CONSTRAINT fk_analysis_model_version_transform
-        FOREIGN KEY (transform_rule_version_id)
-        REFERENCES sched_transform_rule_version (transform_rule_version_id),
-
-    CONSTRAINT uq_analysis_model_version
-        UNIQUE (analysis_model_id, version_no),
-
-    CONSTRAINT ck_analysis_model_version_no
-        CHECK (version_no >= 1)
-);
-
-CREATE INDEX idx_analysis_model_version_transform
-    ON sched_analysis_model_version (transform_rule_version_id);
-
-COMMENT ON TABLE sched_analysis_model_version
-IS '분석 모델 버전별 설정 및 사용할 가공 규칙 버전 관리';
-
-COMMENT ON COLUMN sched_analysis_model_version.analysis_model_version_id
-IS '분석 모델 버전 식별자';
-
-COMMENT ON COLUMN sched_analysis_model_version.analysis_model_id
-IS '분석 모델 식별자';
-
-COMMENT ON COLUMN sched_analysis_model_version.version_no
-IS '분석 모델 버전 번호';
-
-COMMENT ON COLUMN sched_analysis_model_version.transform_rule_version_id
-IS '분석 데이터 생성에 사용할 가공 규칙 버전 식별자';
-
-COMMENT ON COLUMN sched_analysis_model_version.created_at
-IS '분석 모델 버전 생성 일시';
-
-
--- =========================================================
--- 3. 분석 모델 필드 매핑
+-- 1. 분석 모델 필드 매핑
 -- =========================================================
 
 CREATE TABLE sched_analysis_model_field (
@@ -1412,7 +1409,7 @@ IS '분석 필드 매핑 화면 표시 순서';
 
 
 -- =========================================================
--- 4. 분석 데이터 적재 대상 및 상태 관리
+-- 2. 분석 데이터 적재 대상 및 상태 관리
 -- =========================================================
 
 CREATE TABLE sched_analysis_load_source (
@@ -1517,7 +1514,7 @@ IS '분석 데이터 적재 작업 최종 수정 일시';
 
 
 -- =========================================================
--- 5. 아파트 매매 실거래가 분석 데이터
+-- 3. 아파트 매매 실거래가 분석 데이터
 --
 -- 국토교통부 아파트 매매 실거래가 상세자료
 -- Transform v2의 32개 추출 필드 기반
@@ -1795,3 +1792,45 @@ CREATE INDEX idx_auto_task_registration_pending
 
 COMMENT ON TABLE sched_auto_task_registration
 IS '자동 가공 및 적재 작업의 등록과 등록 재시도 상태를 관리한다.';
+
+COMMENT ON COLUMN sched_auto_task_registration.registration_id
+IS '자동 작업 등록 요청 식별자';
+
+COMMENT ON COLUMN sched_auto_task_registration.registration_type
+IS '등록 요청 유형(TRANSFORM: 가공, LOAD: 적재)';
+
+COMMENT ON COLUMN sched_auto_task_registration.raw_data_id
+IS '가공 등록 요청의 수집 원본 데이터 식별자';
+
+COMMENT ON COLUMN sched_auto_task_registration.transform_rule_version_id
+IS '가공 등록 요청에 확정된 가공 규칙 버전 식별자';
+
+COMMENT ON COLUMN sched_auto_task_registration.transform_result_id
+IS '적재 등록 요청의 가공 결과 식별자';
+
+COMMENT ON COLUMN sched_auto_task_registration.analysis_model_version_id
+IS '적재 등록 요청에 확정된 적재 모델 버전 식별자';
+
+COMMENT ON COLUMN sched_auto_task_registration.status
+IS '작업 등록 상태(PENDING: 등록 대기, REGISTERED: 신규 등록 완료, ALREADY_REGISTERED: 기존 작업 연결, FAILED: 최종 등록 실패)';
+
+COMMENT ON COLUMN sched_auto_task_registration.transform_task_id
+IS '가공 등록 완료 시 연결한 가공 작업 식별자';
+
+COMMENT ON COLUMN sched_auto_task_registration.analysis_load_source_id
+IS '적재 등록 완료 시 연결한 적재 작업 식별자';
+
+COMMENT ON COLUMN sched_auto_task_registration.attempt_count
+IS '결과가 기록된 작업 등록 시도 횟수';
+
+COMMENT ON COLUMN sched_auto_task_registration.next_attempt_at
+IS '등록 재시도 가능 시각. PENDING 요청에 값이 없으면 바로 처리할 수 있음';
+
+COMMENT ON COLUMN sched_auto_task_registration.error_message
+IS '마지막 작업 등록 실패 사유. 등록 완료 시 비움';
+
+COMMENT ON COLUMN sched_auto_task_registration.created_at
+IS '자동 작업 등록 요청 생성 일시';
+
+COMMENT ON COLUMN sched_auto_task_registration.updated_at
+IS '자동 작업 등록 요청 최종 변경 일시';
