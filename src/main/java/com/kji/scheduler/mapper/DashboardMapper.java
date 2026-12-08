@@ -33,12 +33,19 @@ public interface DashboardMapper {
 	 */
 	List<RecentFailedJobDto> findRecentFailedJobs();
 	
+	/**
+	 * 수집, 가공, 적재 단계별 현재 대기 건수와 지정한 기간의 처리 실적을 조회한다.
+	 *
+	 * @param externalApiId 집계를 제한할 External API 식별자(null: 전체 API)
+	 * @param startDateTime 조회 시작 시각(포함)
+	 * @param endDateTime 조회 종료 시각(미포함)
+	 * @return 단계별 대기 건수와 처리 실적
+	 */
 	DashboardPipelineSummaryDto findPipelineSummary(
 			@Param("externalApiId") Long externalApiId,
-			@Param("todayStart") LocalDateTime todayStart,
-			@Param("recentStart") LocalDateTime recentStart,
-			@Param("queriedAt") LocalDateTime queriedAt);
-
+			@Param("startDateTime") LocalDateTime startDateTime,
+			@Param("endDateTime") LocalDateTime endDateTime);
+	
 	List<DashboardJobStatusDto> findLatestJobExecutions(@Param("jobs") List<JobInfoDto> jobs);
 	
 }

@@ -43,7 +43,7 @@ class DashboardMapperTest {
 	}
 
 	@Test
-	void summarizesRegistrationProgressEvenWhenPendingCountStaysTheSame() throws Exception {
+	void summarizesEachStageFromStartOfDayUntilQueriedAt() throws Exception {
 		try (SqlSession session = sessionFactory.openSession()) {
 			Connection connection = session.getConnection();
 			try (Statement statement = connection.createStatement()) {
@@ -55,85 +55,84 @@ class DashboardMapperTest {
 						    EXTERNAL_API_ID BIGINT, STATUS VARCHAR(20), FINISHED_AT TIMESTAMP
 						);
 						CREATE TABLE SCHED_TRANSFORM_TASK (
-						    RAW_DATA_ID BIGINT, ANALYSIS_MODEL_VERSION_ID BIGINT, STATUS VARCHAR(20),
-						    AUTO_LOAD_STATUS VARCHAR(20), CREATED_AT TIMESTAMP, FINISHED_AT TIMESTAMP, UPDATED_AT TIMESTAMP
+						    TRANSFORM_TASK_ID BIGINT PRIMARY KEY, RAW_DATA_ID BIGINT, STATUS VARCHAR(20),
+						    CREATED_AT TIMESTAMP, FINISHED_AT TIMESTAMP
+						);
+						CREATE TABLE SCHED_TRANSFORM_RESULT (
+						    TRANSFORM_RESULT_ID BIGINT PRIMARY KEY, TRANSFORM_TASK_ID BIGINT
 						);
 						CREATE TABLE SCHED_ANALYSIS_LOAD_SOURCE (
 						    RAW_DATA_ID BIGINT, STATUS VARCHAR(20), CREATED_AT TIMESTAMP, FINISHED_AT TIMESTAMP
+						);
+						CREATE TABLE SCHED_AUTO_TASK_REGISTRATION (
+						    REGISTRATION_TYPE VARCHAR(20), TRANSFORM_RESULT_ID BIGINT, STATUS VARCHAR(20), UPDATED_AT TIMESTAMP
 						);
 						INSERT INTO SCHED_COLLECT_RAW_DATA VALUES
 						    (1, 1, '2026-11-29 23:45:00'), (2, 1, '2026-11-30 00:05:00'), (3, 2, '2026-11-30 00:05:00'),
 						    (4, 1, '2026-11-30 00:30:00');
 						INSERT INTO SCHED_EXTERNAL_API_EXEC_LOG VALUES
-						    (1, 'SUCCESS', '2026-11-30 00:10:00'), (2, 'FAILED', '2026-11-30 00:10:00');
+						    (1, 'FAILED', '2026-11-29 23:50:00'), (1, 'SUCCESS', '2026-11-30 00:10:00'),
+						    (2, 'FAILED', '2026-11-30 00:10:00');
 						INSERT INTO SCHED_TRANSFORM_TASK VALUES
-						    (1, 10, 'SUCCESS', 'PENDING', '2026-11-29 23:45:00', '2026-11-29 23:50:00', '2026-11-29 23:50:00'),
-						    (2, 10, 'RUNNING', NULL, '2026-11-30 00:05:00', NULL, '2026-11-30 00:05:00'),
-						    (1, 10, 'SUCCESS', 'ALREADY_REGISTERED', '2026-11-29 23:46:00', '2026-11-30 00:05:00', '2026-11-30 00:15:00'),
-						    (2, 11, 'SUCCESS', 'FAILED', '2026-11-30 00:05:00', '2026-11-30 00:16:00', '2026-11-30 00:20:00'),
-						    (2, NULL, 'PENDING', NULL, '2026-11-30 00:06:00', NULL, '2026-11-30 00:06:00'),
-						    (3, NULL, 'PENDING', NULL, '2026-11-30 00:07:00', NULL, '2026-11-30 00:07:00');
+						    (1, 1, 'SUCCESS', '2026-11-29 23:45:00', '2026-11-29 23:50:00'),
+						    (2, 1, 'SUCCESS', '2026-11-29 23:46:00', '2026-11-30 00:05:00'),
+						    (3, 2, 'FAILED', '2026-11-30 00:05:00', '2026-11-30 00:16:00'),
+						    (4, 2, 'PENDING', '2026-11-30 00:06:00', NULL),
+						    (5, 3, 'PENDING', '2026-11-30 00:07:00', NULL);
+						INSERT INTO SCHED_TRANSFORM_RESULT VALUES (100, 1), (101, 2), (102, 5);
 						INSERT INTO SCHED_ANALYSIS_LOAD_SOURCE VALUES
+						    (1, 'SUCCESS', '2026-11-29 23:55:00', '2026-11-30 00:02:00'),
+						    (2, 'FAILED', '2026-11-30 00:10:00', '2026-11-30 00:12:00'),
+						    (2, 'PENDING', '2026-11-30 00:20:00', NULL),
 						    (3, 'PENDING', '2026-11-30 00:20:00', NULL);
+						INSERT INTO SCHED_AUTO_TASK_REGISTRATION VALUES
+						    ('LOAD', 100, 'FAILED', '2026-11-30 00:15:00'),
+						    ('LOAD', 101, 'PENDING', '2026-11-30 00:15:00'),
+						    ('LOAD', 101, 'FAILED', '2026-11-29 23:59:00'),
+						    ('LOAD', 102, 'FAILED', '2026-11-30 00:20:00'),
+						    ('TRANSFORM', NULL, 'FAILED', '2026-11-30 00:15:00');
 						""");
 			}
 
 			DashboardMapper mapper = session.getMapper(DashboardMapper.class);
 			LocalDateTime todayStart = QUERIED_AT.toLocalDate().atStartOfDay();
-			LocalDateTime recentStart = QUERIED_AT.minusHours(1);
-			DashboardPipelineSummaryDto before = mapper.findPipelineSummary(1L, todayStart, recentStart, QUERIED_AT);
-			assertThat(before.getPendingAutoLoadCount()).isEqualTo(1);
-			assertThat(before.getRecentAutoLoadRegisteredCount()).isZero();
-
-			try (Statement statement = connection.createStatement()) {
-				statement.execute("""
-						UPDATE SCHED_TRANSFORM_TASK
-						   SET AUTO_LOAD_STATUS = 'REGISTERED', UPDATED_AT = '2026-11-30 00:10:00'
-						 WHERE RAW_DATA_ID = 1 AND AUTO_LOAD_STATUS = 'PENDING';
-						UPDATE SCHED_TRANSFORM_TASK
-						   SET STATUS = 'SUCCESS', AUTO_LOAD_STATUS = 'PENDING',
-						       FINISHED_AT = '2026-11-30 00:10:00', UPDATED_AT = '2026-11-30 00:10:00'
-						 WHERE RAW_DATA_ID = 2 AND STATUS = 'RUNNING';
-						INSERT INTO SCHED_ANALYSIS_LOAD_SOURCE VALUES
-						    (1, 'FAILED', '2026-11-30 00:10:00', '2026-11-30 00:12:00');
-						""");
-			}
-			session.clearCache();
-			DashboardPipelineSummaryDto summary = mapper.findPipelineSummary(1L, todayStart, recentStart, QUERIED_AT);
-			assertThat(summary.getTodayRawDataCount()).isEqualTo(1);
-			assertThat(summary.getRecentRawDataCount()).isEqualTo(2);
-			assertThat(summary.getRecentApiSuccessCount()).isEqualTo(1);
-			assertThat(summary.getRecentApiFailedCount()).isZero();
+			DashboardPipelineSummaryDto summary = mapper.findPipelineSummary(1L, todayStart, QUERIED_AT);
+			assertThat(summary.getCollectedCount()).isEqualTo(1);
+			assertThat(summary.getApiSuccessCount()).isEqualTo(1);
+			assertThat(summary.getApiFailedCount()).isZero();
 			assertThat(summary.getPendingTransformCount()).isEqualTo(1);
-			assertThat(summary.getRecentTransformSuccessCount()).isEqualTo(4);
-			assertThat(summary.getPendingAutoLoadCount()).isEqualTo(1);
-			assertThat(summary.getRecentAutoLoadEligibleCount()).isEqualTo(4);
-			assertThat(summary.getRecentAutoLoadRegisteredCount()).isEqualTo(1);
-			assertThat(summary.getRecentAutoLoadFailedCount()).isEqualTo(1);
-			assertThat(summary.getPendingLoadCount()).isZero();
-			assertThat(summary.getRecentLoadCreatedCount()).isEqualTo(1);
-			assertThat(summary.getRecentLoadFailedCount()).isEqualTo(1);
+			assertThat(summary.getTransformCreatedCount()).isEqualTo(2);
+			assertThat(summary.getTransformSuccessCount()).isEqualTo(1);
+			assertThat(summary.getTransformFailedCount()).isEqualTo(1);
+			assertThat(summary.getPendingLoadCount()).isEqualTo(1);
+			assertThat(summary.getLoadCreatedCount()).isEqualTo(2);
+			assertThat(summary.getLoadSuccessCount()).isEqualTo(1);
+			assertThat(summary.getLoadFailedCount()).isEqualTo(1);
+			assertThat(summary.getAutoLoadRegistrationFailedCount()).isEqualTo(1);
 
-			DashboardPipelineSummaryDto all = mapper.findPipelineSummary(null, todayStart, recentStart, QUERIED_AT);
+			DashboardPipelineSummaryDto all = mapper.findPipelineSummary(null, todayStart, QUERIED_AT);
+			assertThat(all.getCollectedCount()).isEqualTo(2);
+			assertThat(all.getApiFailedCount()).isEqualTo(1);
 			assertThat(all.getPendingTransformCount()).isEqualTo(2);
-			assertThat(all.getPendingLoadCount()).isEqualTo(1);
-			assertThat(all.getRecentApiFailedCount()).isEqualTo(1);
-			assertThat(mapper.findPipelineSummary(99L, todayStart, recentStart, QUERIED_AT))
+			assertThat(all.getTransformCreatedCount()).isEqualTo(3);
+			assertThat(all.getPendingLoadCount()).isEqualTo(2);
+			assertThat(all.getAutoLoadRegistrationFailedCount()).isEqualTo(2);
+			assertThat(mapper.findPipelineSummary(99L, todayStart, QUERIED_AT))
 					.isEqualTo(new DashboardPipelineSummaryDto());
 
 			try (Statement statement = connection.createStatement()) {
 				statement.execute("""
 						UPDATE SCHED_ANALYSIS_LOAD_SOURCE
 						   SET STATUS = 'PENDING', FINISHED_AT = NULL
-						 WHERE RAW_DATA_ID = 1;
+						 WHERE STATUS = 'FAILED';
 						""");
 			}
 			session.clearCache();
 
-			DashboardPipelineSummaryDto retried = mapper.findPipelineSummary(1L, todayStart, recentStart, QUERIED_AT);
-			assertThat(retried.getPendingLoadCount()).isEqualTo(1);
-			assertThat(retried.getRecentLoadFailedCount()).isZero();
-			assertThat(retried.getRecentLoadCreatedCount()).isEqualTo(1);
+			DashboardPipelineSummaryDto retried = mapper.findPipelineSummary(1L, todayStart, QUERIED_AT);
+			assertThat(retried.getPendingLoadCount()).isEqualTo(2);
+			assertThat(retried.getLoadFailedCount()).isZero();
+			assertThat(retried.getLoadCreatedCount()).isEqualTo(2);
 		}
 	}
 

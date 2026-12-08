@@ -28,52 +28,42 @@
          FETCH FIRST 5 ROWS ONLY
 	</select>
 	
-	<!-- 현재 대기와 최근 실적을 단계별 작업 단위로 집계 -->
+	<!-- 단계별 현재 대기와 조회 기간의 처리 실적 집계 -->
 	<select id="findPipelineSummary" resultType="com.kji.scheduler.dto.DashboardPipelineSummaryDto">
-		SELECT C.TODAY_RAW_DATA_COUNT, C.RECENT_RAW_DATA_COUNT,
-		       E.RECENT_API_SUCCESS_COUNT, E.RECENT_API_FAILED_COUNT,
-		       T.PENDING_TRANSFORM_COUNT, T.RECENT_TRANSFORM_CREATED_COUNT,
-		       T.RECENT_TRANSFORM_SUCCESS_COUNT, T.RECENT_TRANSFORM_FAILED_COUNT,
-		       T.PENDING_AUTO_LOAD_COUNT, T.RECENT_AUTO_LOAD_ELIGIBLE_COUNT,
-		       T.RECENT_AUTO_LOAD_REGISTERED_COUNT, T.RECENT_AUTO_LOAD_FAILED_COUNT,
-		       L.PENDING_LOAD_COUNT, L.RECENT_LOAD_CREATED_COUNT,
-		       L.RECENT_LOAD_SUCCESS_COUNT, L.RECENT_LOAD_FAILED_COUNT
+		SELECT C.COLLECTED_COUNT,
+		       E.API_SUCCESS_COUNT, E.API_FAILED_COUNT,
+		       T.PENDING_TRANSFORM_COUNT, T.TRANSFORM_CREATED_COUNT,
+		       T.TRANSFORM_SUCCESS_COUNT, T.TRANSFORM_FAILED_COUNT,
+		       L.PENDING_LOAD_COUNT, L.LOAD_CREATED_COUNT,
+		       L.LOAD_SUCCESS_COUNT, L.LOAD_FAILED_COUNT,
+		       R.AUTO_LOAD_REGISTRATION_FAILED_COUNT
 		  FROM (
-		       SELECT COUNT(*) FILTER (WHERE COLLECTED_AT >= #{todayStart}) AS TODAY_RAW_DATA_COUNT,
-		              COUNT(*) FILTER (WHERE COLLECTED_AT >= #{recentStart}) AS RECENT_RAW_DATA_COUNT
+		       SELECT COUNT(*) AS COLLECTED_COUNT
 		         FROM SCHED_COLLECT_RAW_DATA
-		        WHERE COLLECTED_AT >= LEAST(CAST(#{todayStart} AS TIMESTAMP), CAST(#{recentStart} AS TIMESTAMP))
-		          AND COLLECTED_AT <![CDATA[ < ]]> #{queriedAt}
+		        WHERE COLLECTED_AT >= #{startDateTime}
+		          AND COLLECTED_AT <![CDATA[ < ]]> #{endDateTime}
 		       <if test="externalApiId != null">
 		          AND EXTERNAL_API_ID = #{externalApiId}
 		       </if>
 		  ) C
 		 CROSS JOIN (
-		       SELECT COUNT(*) FILTER (WHERE STATUS = 'SUCCESS') AS RECENT_API_SUCCESS_COUNT,
-		              COUNT(*) FILTER (WHERE STATUS = 'FAILED') AS RECENT_API_FAILED_COUNT
+		       SELECT COUNT(*) FILTER (WHERE STATUS = 'SUCCESS') AS API_SUCCESS_COUNT,
+		              COUNT(*) FILTER (WHERE STATUS = 'FAILED') AS API_FAILED_COUNT
 		         FROM SCHED_EXTERNAL_API_EXEC_LOG
-		        WHERE FINISHED_AT >= #{recentStart}
-		          AND FINISHED_AT <![CDATA[ < ]]> #{queriedAt}
+		        WHERE FINISHED_AT >= #{startDateTime}
+		          AND FINISHED_AT <![CDATA[ < ]]> #{endDateTime}
 		       <if test="externalApiId != null">
 		          AND EXTERNAL_API_ID = #{externalApiId}
 		       </if>
 		  ) E
 		 CROSS JOIN (
 		       SELECT COUNT(*) FILTER (WHERE T.STATUS = 'PENDING') AS PENDING_TRANSFORM_COUNT,
-		              COUNT(*) FILTER (WHERE T.CREATED_AT >= #{recentStart}
-		                                 AND T.CREATED_AT <![CDATA[ < ]]> #{queriedAt}) AS RECENT_TRANSFORM_CREATED_COUNT,
-		              COUNT(*) FILTER (WHERE T.STATUS = 'SUCCESS' AND T.FINISHED_AT >= #{recentStart}
-		                                 AND T.FINISHED_AT <![CDATA[ < ]]> #{queriedAt}) AS RECENT_TRANSFORM_SUCCESS_COUNT,
-		              COUNT(*) FILTER (WHERE T.STATUS = 'FAILED' AND T.FINISHED_AT >= #{recentStart}
-		                                 AND T.FINISHED_AT <![CDATA[ < ]]> #{queriedAt}) AS RECENT_TRANSFORM_FAILED_COUNT,
-		              COUNT(*) FILTER (WHERE T.AUTO_LOAD_STATUS = 'PENDING') AS PENDING_AUTO_LOAD_COUNT,
-		              COUNT(*) FILTER (WHERE T.STATUS = 'SUCCESS' AND T.ANALYSIS_MODEL_VERSION_ID IS NOT NULL
-		                                 AND T.FINISHED_AT >= #{recentStart}
-		                                 AND T.FINISHED_AT <![CDATA[ < ]]> #{queriedAt}) AS RECENT_AUTO_LOAD_ELIGIBLE_COUNT,
-		              COUNT(*) FILTER (WHERE T.AUTO_LOAD_STATUS = 'REGISTERED' AND T.UPDATED_AT >= #{recentStart}
-		                                 AND T.UPDATED_AT <![CDATA[ < ]]> #{queriedAt}) AS RECENT_AUTO_LOAD_REGISTERED_COUNT,
-		              COUNT(*) FILTER (WHERE T.AUTO_LOAD_STATUS = 'FAILED' AND T.UPDATED_AT >= #{recentStart}
-		                                 AND T.UPDATED_AT <![CDATA[ < ]]> #{queriedAt}) AS RECENT_AUTO_LOAD_FAILED_COUNT
+		              COUNT(*) FILTER (WHERE T.CREATED_AT >= #{startDateTime}
+		                                 AND T.CREATED_AT <![CDATA[ < ]]> #{endDateTime}) AS TRANSFORM_CREATED_COUNT,
+		              COUNT(*) FILTER (WHERE T.STATUS = 'SUCCESS' AND T.FINISHED_AT >= #{startDateTime}
+		                                 AND T.FINISHED_AT <![CDATA[ < ]]> #{endDateTime}) AS TRANSFORM_SUCCESS_COUNT,
+		              COUNT(*) FILTER (WHERE T.STATUS = 'FAILED' AND T.FINISHED_AT >= #{startDateTime}
+		                                 AND T.FINISHED_AT <![CDATA[ < ]]> #{endDateTime}) AS TRANSFORM_FAILED_COUNT
 		         FROM SCHED_TRANSFORM_TASK T
 		       <if test="externalApiId != null">
 		        INNER JOIN SCHED_COLLECT_RAW_DATA D ON D.RAW_DATA_ID = T.RAW_DATA_ID
@@ -82,18 +72,34 @@
 		  ) T
 		 CROSS JOIN (
 		       SELECT COUNT(*) FILTER (WHERE L.STATUS = 'PENDING') AS PENDING_LOAD_COUNT,
-		              COUNT(*) FILTER (WHERE L.CREATED_AT >= #{recentStart}
-		                                 AND L.CREATED_AT <![CDATA[ < ]]> #{queriedAt}) AS RECENT_LOAD_CREATED_COUNT,
-		              COUNT(*) FILTER (WHERE L.STATUS = 'SUCCESS' AND L.FINISHED_AT >= #{recentStart}
-		                                 AND L.FINISHED_AT <![CDATA[ < ]]> #{queriedAt}) AS RECENT_LOAD_SUCCESS_COUNT,
-		              COUNT(*) FILTER (WHERE L.STATUS = 'FAILED' AND L.FINISHED_AT >= #{recentStart}
-		                                 AND L.FINISHED_AT <![CDATA[ < ]]> #{queriedAt}) AS RECENT_LOAD_FAILED_COUNT
+		              COUNT(*) FILTER (WHERE L.CREATED_AT >= #{startDateTime}
+		                                 AND L.CREATED_AT <![CDATA[ < ]]> #{endDateTime}) AS LOAD_CREATED_COUNT,
+		              COUNT(*) FILTER (WHERE L.STATUS = 'SUCCESS' AND L.FINISHED_AT >= #{startDateTime}
+		                                 AND L.FINISHED_AT <![CDATA[ < ]]> #{endDateTime}) AS LOAD_SUCCESS_COUNT,
+		              COUNT(*) FILTER (WHERE L.STATUS = 'FAILED' AND L.FINISHED_AT >= #{startDateTime}
+		                                 AND L.FINISHED_AT <![CDATA[ < ]]> #{endDateTime}) AS LOAD_FAILED_COUNT
 		         FROM SCHED_ANALYSIS_LOAD_SOURCE L
 		       <if test="externalApiId != null">
 		        INNER JOIN SCHED_COLLECT_RAW_DATA D ON D.RAW_DATA_ID = L.RAW_DATA_ID
 		        WHERE D.EXTERNAL_API_ID = #{externalApiId}
 		       </if>
 		  ) L
+		 CROSS JOIN (
+		       SELECT COUNT(*) AS AUTO_LOAD_REGISTRATION_FAILED_COUNT
+		         FROM SCHED_AUTO_TASK_REGISTRATION A
+		       <if test="externalApiId != null">
+		        INNER JOIN SCHED_TRANSFORM_RESULT TR ON TR.TRANSFORM_RESULT_ID = A.TRANSFORM_RESULT_ID
+		        INNER JOIN SCHED_TRANSFORM_TASK T ON T.TRANSFORM_TASK_ID = TR.TRANSFORM_TASK_ID
+		        INNER JOIN SCHED_COLLECT_RAW_DATA D ON D.RAW_DATA_ID = T.RAW_DATA_ID
+		       </if>
+		        WHERE A.REGISTRATION_TYPE = 'LOAD'
+		          AND A.STATUS = 'FAILED'
+		          AND A.UPDATED_AT >= #{startDateTime}
+		          AND A.UPDATED_AT <![CDATA[ < ]]> #{endDateTime}
+		       <if test="externalApiId != null">
+		          AND D.EXTERNAL_API_ID = #{externalApiId}
+		       </if>
+		  ) R
 	</select>
 	
 	<!-- 선택된 Job별 최신 실행 이력 조회 -->

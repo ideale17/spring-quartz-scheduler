@@ -112,7 +112,7 @@ public class DashboardService {
 		
 		dashboard.setRecentFailedJobs(recentFailedJobs);
 		dashboard.setQueriedAt(queriedAt);
-		dashboard.setPipelineSummary(dashboardMapper.findPipelineSummary(externalApiId, todayStart, queriedAt.minusHours(1), queriedAt));
+		dashboard.setPipelineSummary(dashboardMapper.findPipelineSummary(externalApiId, todayStart, queriedAt));
 		dashboard.setPipelineJobs(getPipelineJobStatuses(pipelineJobList));
 		
 		return dashboard;
