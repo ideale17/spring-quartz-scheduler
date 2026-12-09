@@ -36,7 +36,8 @@ class ExternalApiServiceOffsetTest {
 				mock(ExternalApiMapper.class),
 				mock(TransformAutoConfigMapper.class),
 				mock(DynamicJobService.class),
-				mock(AesGcmEncryptionService.class));
+				mock(AesGcmEncryptionService.class),
+				3000);
 	}
 	
 	@ParameterizedTest(name = "정상 {index}: {0}, {1}, {2}")

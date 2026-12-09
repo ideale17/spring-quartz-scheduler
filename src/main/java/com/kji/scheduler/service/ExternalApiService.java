@@ -1,7 +1,5 @@
 package com.kji.scheduler.service;
 
-import static com.kji.scheduler.service.ExternalApiLimits.MAX_TOTAL_REQUEST_COUNT;
-
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -12,6 +10,7 @@ import java.util.List;
 import java.util.Set;
 
 import org.quartz.SchedulerException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,6 +18,7 @@ import com.kji.scheduler.crypto.AesGcmEncryptionService;
 import com.kji.scheduler.dto.ExternalApiAuthDto;
 import com.kji.scheduler.dto.ExternalApiBasicDto;
 import com.kji.scheduler.dto.ExternalApiDto;
+import com.kji.scheduler.dto.ExternalApiLimitDto;
 import com.kji.scheduler.dto.ExternalApiPagingDto;
 import com.kji.scheduler.dto.ExternalApiParamDto;
 import com.kji.scheduler.dto.ExternalApiParamRepeatValueDto;
@@ -36,15 +36,29 @@ public class ExternalApiService {
 	private final DynamicJobService dynamicJobService;
 	private final AesGcmEncryptionService encryptionService;
 	
+	// 실행 1회 최대 요청 수. 반복값 개수와 반복 조합 수의 상한으로도 사용한다.
+	private final int maxTotalRequestCount;
+	
 	public ExternalApiService(
 			ExternalApiMapper externalApiMapper,
 			TransformAutoConfigMapper transformAutoConfigMapper,
 			DynamicJobService dynamicJobService,
-			AesGcmEncryptionService encryptionService) {
+			AesGcmEncryptionService encryptionService,
+			@Value("${external-api.max-total-request-count}") int maxTotalRequestCount) {
 		this.externalApiMapper = externalApiMapper;
 		this.transformAutoConfigMapper = transformAutoConfigMapper;
 		this.dynamicJobService = dynamicJobService;
 		this.encryptionService = encryptionService;
+		this.maxTotalRequestCount = maxTotalRequestCount;
+	}
+	
+	/**
+	 * External API 등록·수정 화면에서 사용할 실행 한도를 조회한다.
+	 *
+	 * @return 실행 1회 최대 요청 수
+	 */
+	public ExternalApiLimitDto getExternalApiLimits() {
+		return new ExternalApiLimitDto(maxTotalRequestCount);
 	}
 	
 	/**
@@ -459,7 +473,7 @@ public class ExternalApiService {
 		for (ExternalApiParamDto param : params) {
 			validateExternalApiParamOffset(param);
 			combinationCount *= validateExternalApiParamRepeat(param);
-			ExternalApiParameterCombinationService.validateCombinationCount(combinationCount);
+			ExternalApiParameterCombinationService.validateCombinationCount(combinationCount, maxTotalRequestCount);
 		}
 	}
 
@@ -1094,8 +1108,8 @@ public class ExternalApiService {
 					throw new IllegalArgumentException("반복 목록에 값을 하나 이상 등록해주세요.");
 				}
 				
-				if (param.getRepeatValues().size() > MAX_TOTAL_REQUEST_COUNT) {
-					throw new IllegalArgumentException("반복 목록은 최대 " + MAX_TOTAL_REQUEST_COUNT + "개까지 등록할 수 있습니다.");
+				if (param.getRepeatValues().size() > maxTotalRequestCount) {
+					throw new IllegalArgumentException("반복 목록은 최대 " + maxTotalRequestCount + "개까지 등록할 수 있습니다.");
 				}
 				
 				Set<String> values = new HashSet<>();
@@ -1166,8 +1180,8 @@ public class ExternalApiService {
 				long count = ((long) param.getRepeatEnd() - param.getRepeatStart())
 						/ param.getRepeatStep() + 1;
 				
-				if (count > MAX_TOTAL_REQUEST_COUNT) {
-					throw new IllegalArgumentException("기간 반복은 최대 " + MAX_TOTAL_REQUEST_COUNT + "개까지 생성할 수 있습니다.");
+				if (count > maxTotalRequestCount) {
+					throw new IllegalArgumentException("기간 반복은 최대 " + maxTotalRequestCount + "개까지 생성할 수 있습니다.");
 				}
 				
 				param.setRepeatValues(new ArrayList<>());

@@ -28,7 +28,12 @@ class ExternalApiServiceCombinationTest {
 	private final ExternalApiMapper mapper = mock(ExternalApiMapper.class);
 	private final ExternalApiService service = new ExternalApiService(
 			mapper, mock(TransformAutoConfigMapper.class), mock(DynamicJobService.class),
-			mock(AesGcmEncryptionService.class));
+			mock(AesGcmEncryptionService.class), 3000);
+
+	@Test
+	void getExternalApiLimitsReturnsConfiguredMaxTotalRequestCount() {
+		assertEquals(3000, service.getExternalApiLimits().getMaxTotalRequestCount());
+	}
 
 	@Test
 	void createRejectsExcessiveCombinationCountBeforeWrite() {

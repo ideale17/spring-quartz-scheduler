@@ -76,14 +76,15 @@ class ExternalApiExecutionServiceTest {
 		ObjectMapper objectMapper = new ObjectMapper();
 		executionService = new ExternalApiExecutionService(
 				externalApiService,
-				new ExternalApiParameterCombinationService(new DynamicParameterResolver()),
+				new ExternalApiParameterCombinationService(new DynamicParameterResolver(), 3000),
 				restTemplate,
 				callLogService,
 				new ExternalApiExecutionLogService(executionLogMapper),
 				requestLogService,
 				mock(CollectRawDataService.class),
 				new ExternalApiExecutionSnapshotService(snapshotMapper, objectMapper),
-				objectMapper);
+				objectMapper,
+				3000);
 	}
 
 	@Test

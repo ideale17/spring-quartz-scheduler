@@ -1,7 +1,5 @@
 package com.kji.scheduler.service;
 
-import static com.kji.scheduler.service.ExternalApiLimits.MAX_TOTAL_REQUEST_COUNT;
-
 import java.io.StringReader;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
@@ -20,6 +18,7 @@ import javax.xml.xpath.XPathFactory;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -63,6 +62,9 @@ public class ExternalApiExecutionService {
 	
 	private final ObjectMapper objectMapper;
 	
+	// 실행 1회 최대 요청 수. 모든 조합의 페이지 요청을 합산한다.
+	private final int maxTotalRequestCount;
+	
 	public ExternalApiExecutionService(ExternalApiService externalApiService,
 			ExternalApiParameterCombinationService parameterCombinationService,
 			RestTemplate restTemplate,
@@ -71,7 +73,8 @@ public class ExternalApiExecutionService {
 			ExternalApiRequestLogService externalApiRequestLogService,
 			CollectRawDataService collectRawDataService,
 			ExternalApiExecutionSnapshotService externalApiExecutionSnapshotService,
-			ObjectMapper objectMapper) {
+			ObjectMapper objectMapper,
+			@Value("${external-api.max-total-request-count}") int maxTotalRequestCount) {
 		this.externalApiService = externalApiService;
 		this.parameterCombinationService = parameterCombinationService;
 		this.restTemplate = restTemplate;
@@ -81,6 +84,7 @@ public class ExternalApiExecutionService {
 		this.collectRawDataService = collectRawDataService;
 		this.externalApiExecutionSnapshotService = externalApiExecutionSnapshotService;
 		this.objectMapper = objectMapper;
+		this.maxTotalRequestCount = maxTotalRequestCount;
 	}
 	
 	/**
@@ -260,7 +264,7 @@ public class ExternalApiExecutionService {
 				// 9-3. 페이징이 없으면 현재 조합을 한 번 호출한다.
 				if (!pagingEnabled) {
 					
-					if (requestSequence > MAX_TOTAL_REQUEST_COUNT) {
+					if (requestSequence > maxTotalRequestCount) {
 						throw new IllegalStateException("External API 전체 최대 요청 횟수를 초과했습니다.");
 					}
 					
@@ -593,7 +597,7 @@ public class ExternalApiExecutionService {
 		for (int pageRequestCount = 1; pageRequestCount <= paging.getMaxRequestCount(); pageRequestCount++) {
 			
 			// 3. 전체 실행의 최대 요청 횟수를 확인한다.
-			if (requestSequence > MAX_TOTAL_REQUEST_COUNT) {
+			if (requestSequence > maxTotalRequestCount) {
 				throw new IllegalStateException("External API 전체 최대 요청 횟수를 초과했습니다.");
 			}
 			

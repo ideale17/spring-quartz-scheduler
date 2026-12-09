@@ -1,8 +1,6 @@
 
 package com.kji.scheduler.service;
 
-import static com.kji.scheduler.service.ExternalApiLimits.MAX_TOTAL_REQUEST_COUNT;
-
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -11,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import com.kji.scheduler.dto.ExternalApiParamDto;
@@ -25,8 +24,14 @@ public class ExternalApiParameterCombinationService {
 	
 	private final DynamicParameterResolver dynamicParameterResolver;
 	
-	public ExternalApiParameterCombinationService(DynamicParameterResolver dynamicParameterResolver) {
+	// 실행 1회 최대 요청 수. 반복값 개수와 반복 조합 수의 상한으로도 사용한다.
+	private final int maxTotalRequestCount;
+	
+	public ExternalApiParameterCombinationService(
+			DynamicParameterResolver dynamicParameterResolver,
+			@Value("${external-api.max-total-request-count}") int maxTotalRequestCount) {
 		this.dynamicParameterResolver = dynamicParameterResolver;
+		this.maxTotalRequestCount = maxTotalRequestCount;
 	}
 	
 	/**
@@ -75,7 +80,7 @@ public class ExternalApiParameterCombinationService {
 			List<String> values = resolveValues(param, executionTime);
 			
 			// 4-1. 전체 조합 수가 제한을 초과하는지 확인한다.
-			validateCombinationCount((long) combinations.size() * values.size());
+			validateCombinationCount((long) combinations.size() * values.size(), maxTotalRequestCount);
 			
 			// 4-2. 기존 조합마다 현재 파라미터 값을 하나씩 추가한다.
 			List<ExternalApiParameterCombinationDto> nextCombinations = new ArrayList<>();
@@ -161,8 +166,8 @@ public class ExternalApiParameterCombinationService {
 			throw new IllegalArgumentException("반복 목록 값이 없습니다. paramName: " + param.getParamName());
 		}
 		
-		if (repeatValues.size() > MAX_TOTAL_REQUEST_COUNT) {
-			throw new IllegalArgumentException("반복 목록은 최대 " + MAX_TOTAL_REQUEST_COUNT + "개까지 사용할 수 있습니다.");
+		if (repeatValues.size() > maxTotalRequestCount) {
+			throw new IllegalArgumentException("반복 목록은 최대 " + maxTotalRequestCount + "개까지 사용할 수 있습니다.");
 		}
 		
 		// 3. 등록된 순서대로 실제 값을 추출한다.
@@ -221,8 +226,8 @@ public class ExternalApiParameterCombinationService {
 		
 		long count = ((long) end - start) / step + 1;
 		
-		if (count > MAX_TOTAL_REQUEST_COUNT) {
-			throw new IllegalArgumentException("날짜 반복은 최대 " + MAX_TOTAL_REQUEST_COUNT + "개까지 생성할 수 있습니다.");
+		if (count > maxTotalRequestCount) {
+			throw new IllegalArgumentException("날짜 반복은 최대 " + maxTotalRequestCount + "개까지 생성할 수 있습니다.");
 		}
 		
 		// 3. 기존 오프셋을 먼저 적용하여 반복 기준 시간을 계산한다.
@@ -328,9 +333,9 @@ public class ExternalApiParameterCombinationService {
 	
 
 	// 저장과 실행에서 실행 1회 최대 요청 수를 전체 조합 상한으로 적용한다.
-	static void validateCombinationCount(long count) {
-		if (count > MAX_TOTAL_REQUEST_COUNT) {
-			throw new IllegalArgumentException("External API 반복 조합은 최대 " + MAX_TOTAL_REQUEST_COUNT + "개까지 생성할 수 있습니다.");
+	static void validateCombinationCount(long count, int maxTotalRequestCount) {
+		if (count > maxTotalRequestCount) {
+			throw new IllegalArgumentException("External API 반복 조합은 최대 " + maxTotalRequestCount + "개까지 생성할 수 있습니다.");
 		}
 	}
 }

@@ -29,7 +29,7 @@ class ExternalApiParameterCombinationServiceTest {
 		DynamicParameterResolver resolver = new DynamicParameterResolver();
 		
 		// 2. 반복 조합 생성 Service를 생성한다.
-		combinationService = new ExternalApiParameterCombinationService(resolver);
+		combinationService = new ExternalApiParameterCombinationService(resolver, 3000);
 		
 		// 3. 실행 기준 시간을 고정한다.
 		executionTime = LocalDateTime.of(2026, 11, 15, 12, 0);

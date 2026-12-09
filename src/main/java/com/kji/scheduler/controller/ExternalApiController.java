@@ -115,6 +115,18 @@ public class ExternalApiController {
 	}
 	
 	/**
+	 * External API 등록·수정 화면에서 사용할 실행 한도 조회 요청을 처리한다.
+	 *
+	 * @return 실행 1회 최대 요청 수를 담은 HTTP 응답
+	 */
+	@GetMapping("/limits")
+	public ResponseEntity<?> getExternalApiLimits() {
+		
+		return ResponseEntity.ok(externalApiService.getExternalApiLimits());
+		
+	}
+	
+	/**
 	 * External API 파라미터 목록 조회 요청을 처리한다.
 	 *
 	 * @param externalApiId External API 식별자
