@@ -121,28 +121,28 @@ class ExternalApiParameterCombinationServiceTest {
 	void combinationsUpToLimitTest() {
 		ExternalApiParamDto month = createRangeParam("DEAL_YMD", -11, 0);
 
-		assertEquals(288, combinationService.createCombinations(
-				List.of(createListParam("LAWD_CD", createRegions(24)), month), executionTime).size());
-		assertEquals(300, combinationService.createCombinations(
-				List.of(createListParam("LAWD_CD", createRegions(25)), month), executionTime).size());
+		assertEquals(2988, combinationService.createCombinations(
+				List.of(createListParam("LAWD_CD", createRegions(249)), month), executionTime).size());
+		assertEquals(3000, combinationService.createCombinations(
+				List.of(createListParam("LAWD_CD", createRegions(250)), month), executionTime).size());
 	}
 
 	@Test
 	void maxCombinationCountTest() {
-		ExternalApiParamDto region = createListParam("LAWD_CD", createRegions(43));
-		ExternalApiParamDto month = createRangeParam("DEAL_YMD", -6, 0);
+		ExternalApiParamDto region = createListParam("LAWD_CD", createRegions(251));
+		ExternalApiParamDto month = createRangeParam("DEAL_YMD", -11, 0);
 
 		IllegalArgumentException exception = assertThrows(
 				IllegalArgumentException.class,
 				() -> combinationService.createCombinations(List.of(region, month), executionTime));
 
-		assertEquals("External API 반복 조합은 최대 300개까지 생성할 수 있습니다.", exception.getMessage());
+		assertEquals("External API 반복 조합은 최대 3000개까지 생성할 수 있습니다.", exception.getMessage());
 	}
 
 	@Test
 	void repeatValueLimitTest() {
-		ExternalApiParamDto list = createListParam("LAWD_CD", createRegions(101));
-		ExternalApiParamDto range = createRangeParam("DEAL_YMD", -100, 0);
+		ExternalApiParamDto list = createListParam("LAWD_CD", createRegions(3001));
+		ExternalApiParamDto range = createRangeParam("DEAL_YMD", -3000, 0);
 
 		assertThrows(IllegalArgumentException.class,
 				() -> combinationService.createCombinations(List.of(list), executionTime));

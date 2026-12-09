@@ -1,6 +1,6 @@
 package com.kji.scheduler.service;
 
-import static com.kji.scheduler.service.ExternalApiParameterCombinationService.MAX_REPEAT_VALUE_COUNT;
+import static com.kji.scheduler.service.ExternalApiLimits.MAX_TOTAL_REQUEST_COUNT;
 
 import java.net.InetAddress;
 import java.net.URI;
@@ -1094,8 +1094,8 @@ public class ExternalApiService {
 					throw new IllegalArgumentException("반복 목록에 값을 하나 이상 등록해주세요.");
 				}
 				
-				if (param.getRepeatValues().size() > MAX_REPEAT_VALUE_COUNT) {
-					throw new IllegalArgumentException("반복 목록은 최대 " + MAX_REPEAT_VALUE_COUNT + "개까지 등록할 수 있습니다.");
+				if (param.getRepeatValues().size() > MAX_TOTAL_REQUEST_COUNT) {
+					throw new IllegalArgumentException("반복 목록은 최대 " + MAX_TOTAL_REQUEST_COUNT + "개까지 등록할 수 있습니다.");
 				}
 				
 				Set<String> values = new HashSet<>();
@@ -1166,8 +1166,8 @@ public class ExternalApiService {
 				long count = ((long) param.getRepeatEnd() - param.getRepeatStart())
 						/ param.getRepeatStep() + 1;
 				
-				if (count > MAX_REPEAT_VALUE_COUNT) {
-					throw new IllegalArgumentException("기간 반복은 최대 " + MAX_REPEAT_VALUE_COUNT + "개까지 생성할 수 있습니다.");
+				if (count > MAX_TOTAL_REQUEST_COUNT) {
+					throw new IllegalArgumentException("기간 반복은 최대 " + MAX_TOTAL_REQUEST_COUNT + "개까지 생성할 수 있습니다.");
 				}
 				
 				param.setRepeatValues(new ArrayList<>());

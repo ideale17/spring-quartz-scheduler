@@ -1,5 +1,7 @@
 package com.kji.scheduler.service;
 
+import static com.kji.scheduler.service.ExternalApiLimits.MAX_TOTAL_REQUEST_COUNT;
+
 import java.io.StringReader;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
@@ -48,8 +50,6 @@ import com.kji.scheduler.dto.ExternalApiRestartConfigDto;
 public class ExternalApiExecutionService {
 	
 	private static final Logger log = LoggerFactory.getLogger(ExternalApiExecutionService.class);
-	
-	private static final int MAX_TOTAL_REQUEST_COUNT = 1500;
 	
 	private final RestTemplate restTemplate;
 	

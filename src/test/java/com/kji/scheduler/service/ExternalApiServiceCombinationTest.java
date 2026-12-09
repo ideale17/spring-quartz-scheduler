@@ -41,12 +41,12 @@ class ExternalApiServiceCombinationTest {
 
 		ExternalApiRequestDto request = new ExternalApiRequestDto();
 		request.setExternalApi(api);
-		request.setParams(List.of(monthRange("startMonth", 7), monthRange("endMonth", 43)));
+		request.setParams(List.of(monthRange("startMonth", 60), monthRange("endMonth", 51)));
 
 		IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
 				() -> createService.createExternalApi(request));
 
-		assertEquals("External API 반복 조합은 최대 300개까지 생성할 수 있습니다.", exception.getMessage());
+		assertEquals("External API 반복 조합은 최대 3000개까지 생성할 수 있습니다.", exception.getMessage());
 		verifyNoInteractions(mapper);
 	}
 
@@ -55,18 +55,18 @@ class ExternalApiServiceCombinationTest {
 		ExternalApiDto api = new ExternalApiDto();
 		api.setAuthType("NONE");
 		when(mapper.findExternalApi(1L)).thenReturn(api);
-		List<ExternalApiParamDto> params = List.of(monthRange("startMonth", 7), monthRange("endMonth", 43));
+		List<ExternalApiParamDto> params = List.of(monthRange("startMonth", 60), monthRange("endMonth", 51));
 
 		IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
 				() -> service.updateExternalApiParams(1L, params));
 
-		assertEquals("External API 반복 조합은 최대 300개까지 생성할 수 있습니다.", exception.getMessage());
+		assertEquals("External API 반복 조합은 최대 3000개까지 생성할 수 있습니다.", exception.getMessage());
 		verify(mapper).findExternalApi(1L);
 		verifyNoMoreInteractions(mapper);
 	}
 
 	@Test
-	void updateAcceptsThreeHundredCombinations() {
+	void updateAcceptsCombinationsUpToLimit() {
 		ExternalApiDto api = new ExternalApiDto();
 		api.setAuthType("NONE");
 		when(mapper.findExternalApi(1L)).thenReturn(api);
@@ -76,7 +76,7 @@ class ExternalApiServiceCombinationTest {
 			return 1;
 		});
 
-		service.updateExternalApiParams(1L, List.of(monthRange("startMonth", 25), monthRange("endMonth", 12)));
+		service.updateExternalApiParams(1L, List.of(monthRange("startMonth", 60), monthRange("endMonth", 50)));
 
 		verify(mapper).deleteExternalApiParams(1L);
 		verify(mapper, times(2)).insertExternalApiParam(any());

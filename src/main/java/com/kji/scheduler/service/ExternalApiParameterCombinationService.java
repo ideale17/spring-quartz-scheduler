@@ -1,6 +1,8 @@
 
 package com.kji.scheduler.service;
 
+import static com.kji.scheduler.service.ExternalApiLimits.MAX_TOTAL_REQUEST_COUNT;
+
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -20,9 +22,6 @@ import com.kji.scheduler.dto.ExternalApiParameterCombinationDto;
  */
 @Service
 public class ExternalApiParameterCombinationService {
-	
-	private static final int MAX_COMBINATION_COUNT = 300;
-	static final int MAX_REPEAT_VALUE_COUNT = 100;
 	
 	private final DynamicParameterResolver dynamicParameterResolver;
 	
@@ -162,8 +161,8 @@ public class ExternalApiParameterCombinationService {
 			throw new IllegalArgumentException("반복 목록 값이 없습니다. paramName: " + param.getParamName());
 		}
 		
-		if (repeatValues.size() > MAX_REPEAT_VALUE_COUNT) {
-			throw new IllegalArgumentException("반복 목록은 최대 " + MAX_REPEAT_VALUE_COUNT + "개까지 사용할 수 있습니다.");
+		if (repeatValues.size() > MAX_TOTAL_REQUEST_COUNT) {
+			throw new IllegalArgumentException("반복 목록은 최대 " + MAX_TOTAL_REQUEST_COUNT + "개까지 사용할 수 있습니다.");
 		}
 		
 		// 3. 등록된 순서대로 실제 값을 추출한다.
@@ -222,8 +221,8 @@ public class ExternalApiParameterCombinationService {
 		
 		long count = ((long) end - start) / step + 1;
 		
-		if (count > MAX_REPEAT_VALUE_COUNT) {
-			throw new IllegalArgumentException("날짜 반복은 최대 " + MAX_REPEAT_VALUE_COUNT + "개까지 생성할 수 있습니다.");
+		if (count > MAX_TOTAL_REQUEST_COUNT) {
+			throw new IllegalArgumentException("날짜 반복은 최대 " + MAX_TOTAL_REQUEST_COUNT + "개까지 생성할 수 있습니다.");
 		}
 		
 		// 3. 기존 오프셋을 먼저 적용하여 반복 기준 시간을 계산한다.
@@ -328,10 +327,10 @@ public class ExternalApiParameterCombinationService {
 	}
 	
 
-	// 저장과 실행에서 동일한 전체 조합 상한을 적용한다.
+	// 저장과 실행에서 실행 1회 최대 요청 수를 전체 조합 상한으로 적용한다.
 	static void validateCombinationCount(long count) {
-		if (count > MAX_COMBINATION_COUNT) {
-			throw new IllegalArgumentException("External API 반복 조합은 최대 " + MAX_COMBINATION_COUNT + "개까지 생성할 수 있습니다.");
+		if (count > MAX_TOTAL_REQUEST_COUNT) {
+			throw new IllegalArgumentException("External API 반복 조합은 최대 " + MAX_TOTAL_REQUEST_COUNT + "개까지 생성할 수 있습니다.");
 		}
 	}
 }
