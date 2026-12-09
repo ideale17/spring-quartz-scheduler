@@ -8,9 +8,10 @@ import lombok.Data;
 @Data
 public class DashboardPipelineSummaryDto {
 	
-	private long collectedCount;
+	private long apiExecutionCount;
 	private long apiSuccessCount;
 	private long apiFailedCount;
+	private long collectedCount;
 	
 	private long pendingTransformCount;
 	private long transformCreatedCount;

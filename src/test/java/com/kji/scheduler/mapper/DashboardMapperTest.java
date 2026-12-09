@@ -52,7 +52,7 @@ class DashboardMapperTest {
 						    RAW_DATA_ID BIGINT PRIMARY KEY, EXTERNAL_API_ID BIGINT, COLLECTED_AT TIMESTAMP
 						);
 						CREATE TABLE SCHED_EXTERNAL_API_EXEC_LOG (
-						    EXTERNAL_API_ID BIGINT, STATUS VARCHAR(20), FINISHED_AT TIMESTAMP
+						    EXTERNAL_API_ID BIGINT, STATUS VARCHAR(20), STARTED_AT TIMESTAMP, FINISHED_AT TIMESTAMP
 						);
 						CREATE TABLE SCHED_TRANSFORM_TASK (
 						    TRANSFORM_TASK_ID BIGINT PRIMARY KEY, RAW_DATA_ID BIGINT, STATUS VARCHAR(20),
@@ -71,8 +71,11 @@ class DashboardMapperTest {
 						    (1, 1, '2026-11-29 23:45:00'), (2, 1, '2026-11-30 00:05:00'), (3, 2, '2026-11-30 00:05:00'),
 						    (4, 1, '2026-11-30 00:30:00');
 						INSERT INTO SCHED_EXTERNAL_API_EXEC_LOG VALUES
-						    (1, 'FAILED', '2026-11-29 23:50:00'), (1, 'SUCCESS', '2026-11-30 00:10:00'),
-						    (2, 'FAILED', '2026-11-30 00:10:00');
+						    (1, 'FAILED', '2026-11-29 23:49:00', '2026-11-29 23:50:00'),
+						    (1, 'SUCCESS', '2026-11-29 23:59:00', '2026-11-30 00:10:00'),
+						    (1, 'RUNNING', '2026-11-30 00:25:00', NULL),
+						    (1, 'RUNNING', '2026-11-29 23:58:00', NULL),
+						    (2, 'FAILED', '2026-11-30 00:09:00', '2026-11-30 00:10:00');
 						INSERT INTO SCHED_TRANSFORM_TASK VALUES
 						    (1, 1, 'SUCCESS', '2026-11-29 23:45:00', '2026-11-29 23:50:00'),
 						    (2, 1, 'SUCCESS', '2026-11-29 23:46:00', '2026-11-30 00:05:00'),
@@ -98,6 +101,7 @@ class DashboardMapperTest {
 			LocalDateTime todayStart = QUERIED_AT.toLocalDate().atStartOfDay();
 			DashboardPipelineSummaryDto summary = mapper.findPipelineSummary(1L, todayStart, QUERIED_AT);
 			assertThat(summary.getCollectedCount()).isEqualTo(1);
+			assertThat(summary.getApiExecutionCount()).isEqualTo(2);
 			assertThat(summary.getApiSuccessCount()).isEqualTo(1);
 			assertThat(summary.getApiFailedCount()).isZero();
 			assertThat(summary.getPendingTransformCount()).isEqualTo(1);
@@ -112,6 +116,7 @@ class DashboardMapperTest {
 
 			DashboardPipelineSummaryDto all = mapper.findPipelineSummary(null, todayStart, QUERIED_AT);
 			assertThat(all.getCollectedCount()).isEqualTo(2);
+			assertThat(all.getApiExecutionCount()).isEqualTo(3);
 			assertThat(all.getApiFailedCount()).isEqualTo(1);
 			assertThat(all.getPendingTransformCount()).isEqualTo(2);
 			assertThat(all.getTransformCreatedCount()).isEqualTo(3);

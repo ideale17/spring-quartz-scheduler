@@ -31,7 +31,7 @@
 	<!-- 단계별 현재 대기와 조회 기간의 처리 실적 집계 -->
 	<select id="findPipelineSummary" resultType="com.kji.scheduler.dto.DashboardPipelineSummaryDto">
 		SELECT C.COLLECTED_COUNT,
-		       E.API_SUCCESS_COUNT, E.API_FAILED_COUNT,
+		       E.API_EXECUTION_COUNT, E.API_SUCCESS_COUNT, E.API_FAILED_COUNT,
 		       T.PENDING_TRANSFORM_COUNT, T.TRANSFORM_CREATED_COUNT,
 		       T.TRANSFORM_SUCCESS_COUNT, T.TRANSFORM_FAILED_COUNT,
 		       L.PENDING_LOAD_COUNT, L.LOAD_CREATED_COUNT,
@@ -47,11 +47,12 @@
 		       </if>
 		  ) C
 		 CROSS JOIN (
-		       SELECT COUNT(*) FILTER (WHERE STATUS = 'SUCCESS') AS API_SUCCESS_COUNT,
+		       SELECT COUNT(*) AS API_EXECUTION_COUNT,
+		              COUNT(*) FILTER (WHERE STATUS = 'SUCCESS') AS API_SUCCESS_COUNT,
 		              COUNT(*) FILTER (WHERE STATUS = 'FAILED') AS API_FAILED_COUNT
 		         FROM SCHED_EXTERNAL_API_EXEC_LOG
-		        WHERE FINISHED_AT >= #{startDateTime}
-		          AND FINISHED_AT <![CDATA[ < ]]> #{endDateTime}
+		        WHERE COALESCE(FINISHED_AT, STARTED_AT) >= #{startDateTime}
+		          AND COALESCE(FINISHED_AT, STARTED_AT) <![CDATA[ < ]]> #{endDateTime}
 		       <if test="externalApiId != null">
 		          AND EXTERNAL_API_ID = #{externalApiId}
 		       </if>
