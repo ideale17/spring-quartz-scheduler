@@ -31,3 +31,46 @@ jobs:
 
       - name: Build bootJar
         run: ./gradlew bootJar
+
+  docker:
+    # build 잡(테스트 + bootJar)이 성공해야만 실행
+    needs: build
+    # PR에서는 건너뛰고, main에 push(머지)됐을 때만 실행
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    # 이 잡에만 주는 권한 (패키지 쓰기)
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      # GITHUB_TOKEN으로 GHCR 로그인 (비밀값 등록 불필요)
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 이미지 이름과 태그 생성: sha-xxxxxxx, latest
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/ideale17/spring-quartz-scheduler
+          tags: |
+            type=sha
+            type=raw,value=latest
+
+      # Dockerfile로 빌드해서 GHCR에 푸시
+      - name: Build and push image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
