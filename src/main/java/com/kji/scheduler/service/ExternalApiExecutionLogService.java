@@ -155,4 +155,14 @@ public class ExternalApiExecutionLogService {
 		return executionLog;
 	}
 	
+	/**
+	 * 지정한 실행을 이미 다른 실행으로 재처리했는지 확인한다.
+	 *
+	 * @param executionId 확인할 실행 식별자
+	 * @return 재처리한 실행이 있으면 true
+	 */
+	public boolean isReprocessed(String executionId) {
+		return mapper.countReprocessExecutions(executionId) > 0;
+	}
+	
 }

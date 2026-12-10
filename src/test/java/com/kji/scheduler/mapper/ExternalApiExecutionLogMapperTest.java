@@ -40,18 +40,19 @@ class ExternalApiExecutionLogMapperTest {
 						CREATE TABLE SCHED_EXTERNAL_API_EXEC_LOG (
 						    EXECUTION_ID VARCHAR(50) PRIMARY KEY, EXTERNAL_API_ID BIGINT, FIRE_INSTANCE_ID VARCHAR(50),
 						    STATUS VARCHAR(20), ERROR_MESSAGE VARCHAR(100), RUN_MILLIS BIGINT,
-						    STARTED_AT TIMESTAMP, FINISHED_AT TIMESTAMP
+						    STARTED_AT TIMESTAMP, FINISHED_AT TIMESTAMP,
+						    REPROCESS_MODE VARCHAR(20), SOURCE_EXECUTION_ID VARCHAR(50)
 						);
 						CREATE TABLE SCHED_EXTERNAL_API_CALL_LOG (
 						    EXECUTION_ID VARCHAR(50), REQUEST_SEQUENCE INT, RUN_MILLIS BIGINT
 						);
 						INSERT INTO SCHED_EXTERNAL_API VALUES (1, 'tradeApi'), (2, 'tradeApiV2');
 						INSERT INTO SCHED_EXTERNAL_API_EXEC_LOG VALUES
-						    ('E1', 1, NULL, 'FAILED', 'Bad SQL', 10, '2026-11-30 23:59:00', '2026-12-01 00:01:00'),
-						    ('E2', 1, NULL, 'SUCCESS', NULL, 10, '2026-12-01 09:00:00', '2026-12-01 09:01:00'),
-						    ('E3', 1, NULL, 'STARTED', NULL, NULL, '2026-12-01 10:00:00', NULL),
-						    ('E4', 2, NULL, 'FAILED', 'Timeout', 10, '2026-12-01 11:00:00', '2026-12-01 11:01:00'),
-						    ('E5', 1, NULL, 'FAILED', 'Late', 10, '2026-12-01 23:59:00', '2026-12-02 00:01:00');
+						    ('E1', 1, NULL, 'FAILED', 'Bad SQL', 10, '2026-11-30 23:59:00', '2026-12-01 00:01:00', NULL, NULL),
+						    ('E2', 1, NULL, 'SUCCESS', NULL, 10, '2026-12-01 09:00:00', '2026-12-01 09:01:00', 'RESUME', 'E1'),
+						    ('E3', 1, NULL, 'STARTED', NULL, NULL, '2026-12-01 10:00:00', NULL, NULL, NULL),
+						    ('E4', 2, NULL, 'FAILED', 'Timeout', 10, '2026-12-01 11:00:00', '2026-12-01 11:01:00', NULL, NULL),
+						    ('E5', 1, NULL, 'FAILED', 'Late', 10, '2026-12-01 23:59:00', '2026-12-02 00:01:00', NULL, NULL);
 						""");
 			}
 
@@ -73,6 +74,15 @@ class ExternalApiExecutionLogMapperTest {
 			assertThat(mapper.findExecutionHistory(search))
 					.extracting(ExternalApiCallHistorySummaryDto::getExecutionId)
 					.containsExactly("E1");
+
+			// 재처리 실행은 재처리 방식과 원본 실행을 함께 조회하고, 일반 실행은 null이다.
+			search.setStatus("SUCCESS");
+			ExternalApiCallHistorySummaryDto resumed = mapper.findExecutionHistory(search).get(0);
+			assertThat(resumed.getReprocessMode()).isEqualTo("RESUME");
+			assertThat(resumed.getSourceExecutionId()).isEqualTo("E1");
+
+			search.setStatus("FAILED");
+			assertThat(mapper.findExecutionHistory(search).get(0).getReprocessMode()).isNull();
 		}
 	}
 }

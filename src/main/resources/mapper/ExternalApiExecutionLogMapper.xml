@@ -65,7 +65,9 @@
 			E.RUN_MILLIS AS TOTAL_RUN_MILLIS,
 			COALESCE(C.API_RUN_MILLIS, 0) AS API_RUN_MILLIS,
 			E.STARTED_AT,
-			E.FINISHED_AT
+			E.FINISHED_AT,
+			E.REPROCESS_MODE,
+			E.SOURCE_EXECUTION_ID
 		FROM SCHED_EXTERNAL_API_EXEC_LOG E
 		LEFT JOIN SCHED_EXTERNAL_API A
 		  ON E.EXTERNAL_API_ID = A.EXTERNAL_API_ID
@@ -136,6 +138,13 @@
 			CREATED_AT
 		 FROM SCHED_EXTERNAL_API_EXEC_LOG
 		WHERE EXECUTION_ID = #{executionId}
+	</select>
+	
+	<!-- 지정한 실행을 원본으로 재처리한 실행 건수를 조회한다. -->
+	<select id="countReprocessExecutions" resultType="int">
+		SELECT COUNT(*)
+		  FROM SCHED_EXTERNAL_API_EXEC_LOG
+		 WHERE SOURCE_EXECUTION_ID = #{sourceExecutionId}
 	</select>
 	
 </mapper>

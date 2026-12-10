@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.kji.scheduler.dto.ExternalApiDto;
+import com.kji.scheduler.dto.ExternalApiLastRequestDto;
 import com.kji.scheduler.dto.ExternalApiRequestLogDto;
 import com.kji.scheduler.dto.ExternalApiRequestParamLogDto;
 import com.kji.scheduler.mapper.ExternalApiRequestLogMapper;
@@ -238,6 +239,16 @@ public class ExternalApiRequestLogService {
 		
 		// 2. 동일한 조합과 페이지의 원본 요청을 조회한다.
 		return mapper.findOriginalRequestId(executionId, combinationNo, pageNo);
+	}
+	
+	/**
+	 * 실행에서 마지막으로 요청한 조합과 페이지, 성공 여부를 조회한다.
+	 *
+	 * @param executionId 실행 식별자
+	 * @return 마지막 요청 정보, 요청 이력이 없으면 null
+	 */
+	public ExternalApiLastRequestDto findLastRequest(String executionId) {
+		return mapper.findLastRequest(executionId);
 	}
 	
 }

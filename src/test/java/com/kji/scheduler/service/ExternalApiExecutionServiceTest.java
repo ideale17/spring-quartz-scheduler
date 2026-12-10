@@ -44,6 +44,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kji.scheduler.dto.ExternalApiDto;
 import com.kji.scheduler.dto.ExternalApiExecutionLogDto;
 import com.kji.scheduler.dto.ExternalApiExecutionSnapshotDto;
+import com.kji.scheduler.dto.ExternalApiLastRequestDto;
+import com.kji.scheduler.dto.ExternalApiResumePointDto;
 import com.kji.scheduler.mapper.ExternalApiExecutionLogMapper;
 import com.kji.scheduler.mapper.ExternalApiExecutionSnapshotMapper;
 import com.kji.scheduler.dto.ExternalApiCallLogDto;
@@ -382,5 +384,134 @@ class ExternalApiExecutionServiceTest {
 		server.expect(requestTo(ORIGINAL_URL + "?region=" + region + "&category=" + category))
 				.andExpect(method(HttpMethod.GET))
 				.andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+	}
+
+	@Test
+	void resumeStartsFromFailedCombinationAndSkipsCompletedCombinations() {
+
+		// 1. 세 번째 조합에서 실패한 실행과 네 조합을 만드는 스냅샷을 준비한다.
+		prepareListSnapshotRun();
+		when(requestLogService.findLastRequest(SOURCE_ID)).thenReturn(lastRequest(3, null, "N"));
+
+		// 2. 시작 지점은 실패한 세 번째 조합이고 남은 조합은 두 개여야 한다.
+		ExternalApiResumePointDto resumePoint = executionService.getResumePoint(SOURCE_ID);
+
+		assertEquals(3, resumePoint.getCombinationNo());
+		assertNull(resumePoint.getPageNo());
+		assertEquals(4, resumePoint.getTotalCombinationCount());
+		assertEquals(2, resumePoint.getRemainingCombinationCount());
+		assertEquals("N", resumePoint.getReprocessedYn());
+
+		// 3. 이어서 실행하면 성공한 앞의 두 조합은 호출하지 않아야 한다.
+		expectCombination("busan", "A");
+		expectCombination("busan", "B");
+
+		executionService.resume(SOURCE_ID);
+
+		// 4. 새 실행은 RESUME으로 원본 실행에 연결되고, 조합 순번은 원본 순번을 그대로 사용한다.
+		server.verify();
+
+		ExternalApiExecutionLogDto resumed = finishedExecution();
+		assertEquals("RESUME", resumed.getReprocessMode());
+		assertEquals(SOURCE_ID, resumed.getSourceExecutionId());
+		assertEquals("SUCCESS", resumed.getStatus());
+
+		String executionId = resumed.getExecutionId();
+		verify(requestLogService).saveRequest(any(), eq(executionId), eq(1), eq(3), isNull(), any(),
+				eq(Map.of("region", "busan", "category", "A")), eq(Map.of()));
+		verify(requestLogService).saveRequest(any(), eq(executionId), eq(2), eq(4), isNull(), any(),
+				eq(Map.of("region", "busan", "category", "B")), eq(Map.of()));
+		verify(requestLogService, never()).saveRequest(any(), eq(executionId), anyInt(), eq(1), any(), any(), anyMap(), anyMap());
+		verify(requestLogService, never()).saveRequest(any(), eq(executionId), anyInt(), eq(2), any(), any(), anyMap(), anyMap());
+	}
+
+	@Test
+	void resumeStartsFromNextPageWhenLastPageSucceeded() {
+
+		// 1. 1페이지를 받은 뒤 중단된 페이징 실행을 준비한다.
+		when(executionLogMapper.findExecutionById(SOURCE_ID)).thenReturn(executionLog(SOURCE_ID, null, "FAILED"));
+		when(snapshotMapper.findSnapshotByExecutionId(SOURCE_ID)).thenReturn(originalSnapshot());
+		when(externalApiService.getExternalApi(10L)).thenReturn(restartTestApi());
+		when(externalApiService.getExternalApiParamList(10L)).thenReturn(List.of());
+		when(requestLogService.findLastRequest(SOURCE_ID)).thenReturn(lastRequest(1, 1, "Y"));
+
+		// 2. 전체 15건 중 1페이지(10건)는 받았으므로 2페이지만 호출하고 종료해야 한다.
+		server.expect(requestTo(ORIGINAL_URL + "?date=20260314&page=2&size=10"))
+				.andRespond(withSuccess("{\"totalCount\":15}", MediaType.APPLICATION_JSON));
+
+		executionService.resume(SOURCE_ID);
+
+		// 3. 2페이지 요청만 저장되고 실행은 성공으로 끝나야 한다.
+		server.verify();
+
+		ExternalApiExecutionLogDto resumed = finishedExecution();
+		assertEquals("SUCCESS", resumed.getStatus());
+		verify(requestLogService).saveRequest(any(), eq(resumed.getExecutionId()), eq(1), eq(1), eq(2), any(), anyMap(), anyMap());
+		verify(requestLogService, never()).saveRequest(any(), eq(resumed.getExecutionId()), anyInt(), anyInt(), eq(1), any(), anyMap(), anyMap());
+	}
+
+	@Test
+	void resumeUsesPreviousExecutionWhenSourceHasNoRequest() {
+
+		// 1. 이어서 실행이 첫 요청 전에 실패했고, 그 원본 실행은 두 번째 조합에서 실패한 상황을 준비한다.
+		prepareListSnapshotRun();
+		when(executionLogMapper.findExecutionById("failed-resume")).thenReturn(executionLog("failed-resume", SOURCE_ID, "FAILED"));
+		when(requestLogService.findLastRequest("failed-resume")).thenReturn(null);
+		when(requestLogService.findLastRequest(SOURCE_ID)).thenReturn(lastRequest(2, null, "N"));
+
+		// 2. 원본 실행에서 멈춘 두 번째 조합부터 이어서 실행해야 한다.
+		ExternalApiResumePointDto resumePoint = executionService.getResumePoint("failed-resume");
+
+		assertEquals(2, resumePoint.getCombinationNo());
+		assertEquals(3, resumePoint.getRemainingCombinationCount());
+	}
+
+	@Test
+	void resumeRejectsExecutionThatWasAlreadyReprocessed() {
+
+		// 1. 이미 다른 실행으로 재처리한 실패 실행을 준비한다.
+		when(executionLogMapper.findExecutionById(SOURCE_ID)).thenReturn(executionLog(SOURCE_ID, null, "FAILED"));
+		when(executionLogMapper.countReprocessExecutions(SOURCE_ID)).thenReturn(1);
+
+		// 2. 이어서 실행과 처음부터 재실행을 모두 거부하고 신규 실행 이력을 만들지 않아야 한다.
+		IllegalStateException resumeException = assertThrows(IllegalStateException.class, () -> executionService.resume(SOURCE_ID));
+		IllegalStateException restartException = assertThrows(IllegalStateException.class, () -> executionService.restart(SOURCE_ID));
+
+		assertEquals("이미 재처리한 실행입니다. 가장 최근 재처리 실행에서 다시 시도하세요.", resumeException.getMessage());
+		assertEquals(resumeException.getMessage(), restartException.getMessage());
+		verify(executionLogMapper, never()).insertStart(any());
+	}
+
+	private void prepareListSnapshotRun() {
+		ExternalApiDto api = restartTestApi();
+		when(externalApiService.getExternalApi(10L)).thenReturn(api);
+		when(externalApiService.getExternalApiParamList(10L)).thenReturn(List.of());
+		when(executionLogMapper.findExecutionById(SOURCE_ID)).thenReturn(executionLog(SOURCE_ID, null, "FAILED"));
+		when(snapshotMapper.insertSnapshot(any())).thenReturn(1);
+
+		ExternalApiExecutionSnapshotService snapshotService =
+				new ExternalApiExecutionSnapshotService(snapshotMapper, new ObjectMapper());
+		snapshotService.saveSnapshot(SOURCE_ID, LocalDateTime.of(2026, 3, 15, 9, 0), api,
+				List.of(listParam("region", "seoul", "busan"), listParam("category", "A", "B")), null);
+
+		ArgumentCaptor<ExternalApiExecutionSnapshotDto> snapshotCaptor =
+				ArgumentCaptor.forClass(ExternalApiExecutionSnapshotDto.class);
+		verify(snapshotMapper).insertSnapshot(snapshotCaptor.capture());
+		when(snapshotMapper.findSnapshotByExecutionId(SOURCE_ID)).thenReturn(snapshotCaptor.getValue());
+	}
+
+	private ExternalApiLastRequestDto lastRequest(int combinationNo, Integer pageNo, String successYn) {
+		ExternalApiLastRequestDto lastRequest = new ExternalApiLastRequestDto();
+		lastRequest.setCombinationNo(combinationNo);
+		lastRequest.setPageNo(pageNo);
+		lastRequest.setSuccessYn(successYn);
+		return lastRequest;
+	}
+
+	private ExternalApiExecutionLogDto finishedExecution() {
+		ArgumentCaptor<ExternalApiExecutionLogDto> logCaptor =
+				ArgumentCaptor.forClass(ExternalApiExecutionLogDto.class);
+		verify(executionLogMapper).updateFinish(logCaptor.capture());
+		return logCaptor.getValue();
 	}
 }

@@ -83,4 +83,24 @@
 		FETCH FIRST 1 ROW ONLY
 	</select>
 	
+	<!-- 실행에서 마지막으로 요청한 조합과 페이지, 성공 여부를 조회한다. -->
+	<select id="findLastRequest" resultType="com.kji.scheduler.dto.ExternalApiLastRequestDto">
+		SELECT
+			R.COMBINATION_NO,
+			R.PAGE_NO,
+			CASE
+				WHEN EXISTS (
+					SELECT 1
+					  FROM SCHED_EXTERNAL_API_CALL_LOG C
+					 WHERE C.REQUEST_ID = R.REQUEST_ID
+					   AND C.STATUS = 'SUCCESS'
+				) THEN 'Y'
+				ELSE 'N'
+			END AS SUCCESS_YN
+		  FROM SCHED_EXTERNAL_API_REQUEST R
+		 WHERE R.EXECUTION_ID = #{executionId}
+		 ORDER BY R.REQUEST_SEQUENCE DESC
+		 FETCH FIRST 1 ROW ONLY
+	</select>
+	
 </mapper>

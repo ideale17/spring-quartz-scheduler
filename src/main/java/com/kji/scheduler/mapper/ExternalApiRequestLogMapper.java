@@ -6,6 +6,7 @@ import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import com.kji.scheduler.dto.ExternalApiLastRequestDto;
 import com.kji.scheduler.dto.ExternalApiRequestLogDto;
 import com.kji.scheduler.dto.ExternalApiRequestParamLogDto;
 
@@ -50,5 +51,13 @@ public interface ExternalApiRequestLogMapper {
 	Long findOriginalRequestId(@Param("executionId") String executionId,
 			@Param("combinationNo") int combinationNo,
 			@Param("pageNo") Integer pageNo);
+	
+	/**
+	 * 실행에서 마지막으로 요청한 조합과 페이지, 성공 여부를 조회한다.
+	 *
+	 * @param executionId 실행 식별자
+	 * @return 마지막 요청 정보, 요청 이력이 없으면 null
+	 */
+	ExternalApiLastRequestDto findLastRequest(@Param("executionId") String executionId);
 	
 }

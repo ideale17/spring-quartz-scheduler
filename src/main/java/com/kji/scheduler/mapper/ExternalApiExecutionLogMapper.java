@@ -50,4 +50,12 @@ public interface ExternalApiExecutionLogMapper {
 	 */
 	ExternalApiExecutionLogDto findExecutionById(@Param("executionId") String executionId);
 	
+	/**
+	 * 지정한 실행을 원본으로 재처리한 실행 건수를 조회한다.
+	 *
+	 * @param sourceExecutionId 재처리 원본 실행 식별자
+	 * @return 재처리 실행 건수
+	 */
+	int countReprocessExecutions(@Param("sourceExecutionId") String sourceExecutionId);
+	
 }
