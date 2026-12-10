@@ -147,6 +147,8 @@ class GuestLoginSecurityTest {
 				.andExpect(status().isOk()).andExpect(jsonPath("$.rawDataId").value(1));
 		mvc.perform(get("/external-api/call-history/attempt-detail").param("apiCallLogId", "1"))
 				.andExpect(status().isUnauthorized());
+		mvc.perform(get("/external-api/call-history/resume-point").param("executionId", "existing-run").session(session))
+				.andExpect(status().isOk());
 		mvc.perform(get("/jobs/job-classes").session(session)).andExpect(status().isForbidden());
 
 		Cookie guestToken = getCsrfCookie();
@@ -154,6 +156,8 @@ class GuestLoginSecurityTest {
 		mvc.perform(withCsrf(post("/external-api/execute"), guestToken).param("externalApiId", "1").session(session))
 				.andExpect(status().isForbidden());
 		mvc.perform(withCsrf(post("/external-api/restart"), guestToken).param("executionId", "existing-run").session(session))
+				.andExpect(status().isForbidden());
+		mvc.perform(withCsrf(post("/external-api/resume"), guestToken).param("executionId", "existing-run").session(session))
 				.andExpect(status().isForbidden());
 		mvc.perform(withCsrf(post("/analysis-load/add"), guestToken).session(session)).andExpect(status().isForbidden());
 		mvc.perform(withCsrf(post("/ai-analysis/execute"), guestToken).session(session)).andExpect(status().isForbidden());

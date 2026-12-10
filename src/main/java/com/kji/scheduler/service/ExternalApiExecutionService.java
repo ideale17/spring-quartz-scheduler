@@ -5,6 +5,7 @@ import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,10 +40,12 @@ import com.kji.scheduler.dto.ExternalApiCallLogDto;
 import com.kji.scheduler.dto.ExternalApiDto;
 import com.kji.scheduler.dto.ExternalApiExecutionLogDto;
 import com.kji.scheduler.dto.ExternalApiExecutionSnapshotDto;
+import com.kji.scheduler.dto.ExternalApiLastRequestDto;
 import com.kji.scheduler.dto.ExternalApiPagingDto;
 import com.kji.scheduler.dto.ExternalApiParamDto;
 import com.kji.scheduler.dto.ExternalApiParameterCombinationDto;
 import com.kji.scheduler.dto.ExternalApiRestartConfigDto;
+import com.kji.scheduler.dto.ExternalApiResumePointDto;
 
 
 @Service
@@ -111,6 +114,8 @@ public class ExternalApiExecutionService {
 				executionTime,
 				fireInstanceId,
 				null,
+				null,
+				1,
 				null
 		);
 	}
@@ -122,43 +127,16 @@ public class ExternalApiExecutionService {
 	 */
 	public void restart(String sourceExecutionId) {
 		
-		// 1. 재처리 대상 실행이 실패 상태인지 확인한다.
-		ExternalApiExecutionLogDto source = externalApiExecutionLogService.getRestartTarget(sourceExecutionId);
+		// 1. 재처리 대상 실행부터 최초 실행까지의 실행 이력을 조회한다.
+		List<ExternalApiExecutionLogDto> reprocessChain = getReprocessChain(sourceExecutionId);
 		
-		// 2. 원본 스냅샷을 보유한 최초 실행까지 추적한다.
-		ExternalApiExecutionLogDto original = source;
-		Set<String> visited = new HashSet<>();
+		// 2. 같은 실행을 두 번 재처리하지 않도록 확인한다.
+		validateNotReprocessed(sourceExecutionId);
 		
-		while (true) {
-			
-			if (!visited.add(original.getExecutionId())) {
-				throw new IllegalStateException("External API 재처리 실행 이력에 순환 참조가 있습니다.");
-			}
-			
-			if (original.getSourceExecutionId() == null) {
-				break;
-			}
-			
-			original = externalApiExecutionLogService.getRestartTarget(original.getSourceExecutionId());
-		}
+		// 3. 최초 실행의 설정 스냅샷을 복원한다.
+		ExternalApiRestartConfigDto config = restoreOriginalConfig(reprocessChain);
 		
-		// 3. 최초 실행의 설정 스냅샷을 조회한다.
-		ExternalApiExecutionSnapshotDto snapshot = externalApiExecutionSnapshotService.getSnapshot(original.getExecutionId());
-		
-		// 4. 현재 유효한 인증정보와 인증 파라미터를 조회한다.
-		ExternalApiDto currentApi = externalApiService.getExternalApi(source.getExternalApiId());
-		
-		List<ExternalApiParamDto> currentParams = externalApiService.getExternalApiParamList(source.getExternalApiId());
-		
-		// 5. 원본 스냅샷을 복원한다.
-		ExternalApiRestartConfigDto config =
-				externalApiExecutionSnapshotService.restoreRestartConfig(
-						snapshot,
-						currentApi,
-						currentParams
-				);
-		
-		// 6. 최초 실행의 설정으로 전체 수집을 다시 실행한다.
+		// 4. 최초 실행의 설정으로 전체 수집을 첫 조합부터 다시 실행한다.
 		executeConfigured(
 				config.getExternalApi(),
 				config.getParams(),
@@ -166,8 +144,219 @@ public class ExternalApiExecutionService {
 				config.getExecutionBaseTime(),
 				null,
 				"RESTART",
-				sourceExecutionId
+				sourceExecutionId,
+				1,
+				null
 		);
+	}
+	
+	/**
+	 * 실패한 External API 실행을 멈춘 조합과 페이지부터 이어서 실행한다.
+	 *
+	 * @param sourceExecutionId 재처리 대상 실행 ID
+	 */
+	public void resume(String sourceExecutionId) {
+		
+		// 1. 재처리 대상 실행부터 최초 실행까지의 실행 이력을 조회한다.
+		List<ExternalApiExecutionLogDto> reprocessChain = getReprocessChain(sourceExecutionId);
+		
+		// 2. 같은 실행을 두 번 재처리하지 않도록 확인한다.
+		validateNotReprocessed(sourceExecutionId);
+		
+		// 3. 최초 실행의 설정 스냅샷을 복원한다.
+		ExternalApiRestartConfigDto config = restoreOriginalConfig(reprocessChain);
+		
+		// 4. 이어서 실행할 시작 조합과 페이지를 계산한다.
+		ExternalApiResumePointDto resumePoint = createResumePoint(reprocessChain, config);
+		
+		if (resumePoint.getRemainingCombinationCount() < 1) {
+			throw new IllegalStateException("이어서 실행할 파라미터 조합이 없습니다.");
+		}
+		
+		// 5. 최초 실행의 설정으로 멈춘 지점부터 수집을 실행한다.
+		executeConfigured(
+				config.getExternalApi(),
+				config.getParams(),
+				config.getPaging(),
+				config.getExecutionBaseTime(),
+				null,
+				"RESUME",
+				sourceExecutionId,
+				resumePoint.getCombinationNo(),
+				resumePoint.getPageNo()
+		);
+	}
+	
+	/**
+	 * 실패한 External API 실행을 이어서 실행할 시작 지점을 조회한다.
+	 *
+	 * @param executionId 재처리 대상 실행 ID
+	 * @return 이어서 실행할 시작 지점과 남은 조합 수
+	 */
+	public ExternalApiResumePointDto getResumePoint(String executionId) {
+		
+		// 1. 재처리 대상 실행부터 최초 실행까지의 실행 이력을 조회한다.
+		List<ExternalApiExecutionLogDto> reprocessChain = getReprocessChain(executionId);
+		
+		// 2. 최초 실행의 설정 스냅샷을 복원한다.
+		ExternalApiRestartConfigDto config = restoreOriginalConfig(reprocessChain);
+		
+		// 3. 시작 지점과 재처리 여부를 반환한다.
+		ExternalApiResumePointDto resumePoint = createResumePoint(reprocessChain, config);
+		resumePoint.setReprocessedYn(externalApiExecutionLogService.isReprocessed(executionId) ? "Y" : "N");
+		
+		return resumePoint;
+	}
+	
+	/**
+	 * 재처리 대상 실행부터 원본 실행 관계를 따라 최초 실행까지 조회한다.
+	 *
+	 * @param sourceExecutionId 재처리 대상 실행 ID
+	 * @return 재처리 대상 실행이 첫 번째, 최초 실행이 마지막인 실행 이력 목록
+	 */
+	private List<ExternalApiExecutionLogDto> getReprocessChain(String sourceExecutionId) {
+		
+		// 1. 재처리 대상 실행이 실패 상태인지 확인한다.
+		ExternalApiExecutionLogDto current = externalApiExecutionLogService.getRestartTarget(sourceExecutionId);
+		
+		List<ExternalApiExecutionLogDto> reprocessChain = new ArrayList<>();
+		Set<String> visited = new HashSet<>();
+		
+		// 2. 원본 스냅샷을 보유한 최초 실행까지 추적한다.
+		while (true) {
+			
+			if (!visited.add(current.getExecutionId())) {
+				throw new IllegalStateException("External API 재처리 실행 이력에 순환 참조가 있습니다.");
+			}
+			
+			reprocessChain.add(current);
+			
+			if (current.getSourceExecutionId() == null) {
+				break;
+			}
+			
+			current = externalApiExecutionLogService.getRestartTarget(current.getSourceExecutionId());
+		}
+		
+		return reprocessChain;
+	}
+	
+	/**
+	 * 이미 재처리한 실행을 다시 재처리하지 않도록 확인한다.
+	 * 같은 실패 실행을 두 번 재처리하면 같은 데이터가 중복 수집된다.
+	 *
+	 * @param sourceExecutionId 재처리 대상 실행 ID
+	 */
+	private void validateNotReprocessed(String sourceExecutionId) {
+		
+		if (externalApiExecutionLogService.isReprocessed(sourceExecutionId)) {
+			throw new IllegalStateException("이미 재처리한 실행입니다. 가장 최근 재처리 실행에서 다시 시도하세요.");
+		}
+	}
+	
+	/**
+	 * 최초 실행의 설정 스냅샷에 현재 인증정보를 적용하여 실행 설정을 복원한다.
+	 *
+	 * @param reprocessChain 재처리 대상 실행부터 최초 실행까지의 실행 이력
+	 * @return 복원한 실행 설정
+	 */
+	private ExternalApiRestartConfigDto restoreOriginalConfig(List<ExternalApiExecutionLogDto> reprocessChain) {
+		
+		ExternalApiExecutionLogDto source = reprocessChain.get(0);
+		ExternalApiExecutionLogDto original = reprocessChain.get(reprocessChain.size() - 1);
+		
+		// 1. 최초 실행의 설정 스냅샷을 조회한다.
+		ExternalApiExecutionSnapshotDto snapshot = externalApiExecutionSnapshotService.getSnapshot(original.getExecutionId());
+		
+		// 2. 현재 유효한 인증정보와 인증 파라미터를 조회한다.
+		ExternalApiDto currentApi = externalApiService.getExternalApi(source.getExternalApiId());
+		
+		List<ExternalApiParamDto> currentParams = externalApiService.getExternalApiParamList(source.getExternalApiId());
+		
+		// 3. 원본 스냅샷을 복원한다.
+		return externalApiExecutionSnapshotService.restoreRestartConfig(
+				snapshot,
+				currentApi,
+				currentParams
+		);
+	}
+	
+	/**
+	 * 마지막 요청 이력을 기준으로 이어서 실행할 시작 조합과 페이지를 계산한다.
+	 *
+	 * 실행은 요청이 최종 실패하면 바로 중단되므로, 마지막 요청이 곧 멈춘 지점이다.
+	 * - 마지막 요청이 실패했으면 그 조합과 페이지부터 다시 요청한다.
+	 * - 마지막 요청이 성공했으면 그 다음 페이지(페이징 미사용 시 다음 조합)부터 요청한다.
+	 *
+	 * @param reprocessChain 재처리 대상 실행부터 최초 실행까지의 실행 이력
+	 * @param config 최초 실행 설정
+	 * @return 이어서 실행할 시작 지점
+	 */
+	private ExternalApiResumePointDto createResumePoint(
+			List<ExternalApiExecutionLogDto> reprocessChain,
+			ExternalApiRestartConfigDto config) {
+		
+		// 1. 최초 실행 기준 전체 조합 수를 계산한다.
+		int totalCombinationCount = parameterCombinationService
+				.createCombinations(config.getParams(), config.getExecutionBaseTime())
+				.size();
+		
+		// 2. 마지막 요청 이력을 조회한다. 첫 요청 전에 실패한 재처리 실행은 이전 실행의 위치를 이어받는다.
+		ExternalApiLastRequestDto lastRequest = null;
+		
+		for (ExternalApiExecutionLogDto executionLog : reprocessChain) {
+			
+			lastRequest = externalApiRequestLogService.findLastRequest(executionLog.getExecutionId());
+			
+			if (lastRequest != null) {
+				break;
+			}
+		}
+		
+		// 3. 마지막 요청 위치로 시작 조합과 페이지를 결정한다.
+		boolean pagingEnabled = config.getPaging() != null && "Y".equals(config.getPaging().getEnabled());
+		
+		int combinationNo;
+		Integer pageNo;
+		
+		if (lastRequest == null) {
+			
+			// 3-1. 요청 이력이 없으면 첫 조합부터 실행한다.
+			combinationNo = 1;
+			pageNo = null;
+			
+		} else if (lastRequest.getCombinationNo() == null) {
+			
+			// 3-2. 조합 순번을 저장하기 전의 과거 실행은 위치를 알 수 없다.
+			throw new IllegalStateException("조합 순번이 없는 과거 실행은 이어서 실행할 수 없습니다.");
+			
+		} else if (!"Y".equals(lastRequest.getSuccessYn())) {
+			
+			// 3-3. 마지막 요청이 실패했으면 그 요청부터 다시 실행한다.
+			combinationNo = lastRequest.getCombinationNo();
+			pageNo = pagingEnabled ? lastRequest.getPageNo() : null;
+			
+		} else if (pagingEnabled) {
+			
+			// 3-4. 페이징 요청이 성공한 뒤 중단됐으면 같은 조합의 다음 페이지부터 실행한다.
+			combinationNo = lastRequest.getCombinationNo();
+			pageNo = lastRequest.getPageNo() + 1;
+			
+		} else {
+			
+			// 3-5. 페이징 없는 요청이 성공한 뒤 중단됐으면 다음 조합부터 실행한다.
+			combinationNo = lastRequest.getCombinationNo() + 1;
+			pageNo = null;
+		}
+		
+		// 4. 시작 지점과 남은 조합 수를 반환한다.
+		ExternalApiResumePointDto resumePoint = new ExternalApiResumePointDto();
+		resumePoint.setCombinationNo(combinationNo);
+		resumePoint.setPageNo(pageNo);
+		resumePoint.setTotalCombinationCount(totalCombinationCount);
+		resumePoint.setRemainingCombinationCount(Math.max(totalCombinationCount - combinationNo + 1, 0));
+		
+		return resumePoint;
 	}
 	
 	/**
@@ -180,6 +369,8 @@ public class ExternalApiExecutionService {
 	 * @param fireInstanceId Quartz 실행 인스턴스 식별자
 	 * @param reprocessMode 재처리 방식, 일반 실행 시 null
 	 * @param sourceExecutionId 원본 실행 식별자, 일반 실행 시 null
+	 * @param startCombinationNo 실행을 시작할 조합 순번. 일반 실행과 RESTART는 1
+	 * @param startPageNo 시작 조합의 시작 페이지 번호. null이면 페이징 설정의 시작 페이지
 	 */
 	private void executeConfigured(
 			ExternalApiDto externalApi,
@@ -188,7 +379,9 @@ public class ExternalApiExecutionService {
 			LocalDateTime executionTime,
 			String fireInstanceId,
 			String reprocessMode,
-			String sourceExecutionId) {
+			String sourceExecutionId,
+			int startCombinationNo,
+			Integer startPageNo) {
 		
 		// 1. 실행 식별자를 생성한다.
 		String executionId = UUID.randomUUID().toString();
@@ -246,8 +439,8 @@ public class ExternalApiExecutionService {
 			// 8. 전체 실행에서 사용할 요청 순번을 초기화한다.
 			int requestSequence = 1;
 			
-			// 9. 생성된 파라미터 조합을 순서대로 실행한다.
-			for (int combinationNo = 0; combinationNo < combinations.size(); combinationNo++) {
+			// 9. 생성된 파라미터 조합을 시작 조합부터 순서대로 실행한다.
+			for (int combinationNo = startCombinationNo - 1; combinationNo < combinations.size(); combinationNo++) {
 				
 				// 9-1. 현재 조합 순번과 요청 파라미터를 생성한다.
 				int currentCombinationNo = combinationNo + 1;
@@ -285,7 +478,9 @@ public class ExternalApiExecutionService {
 					continue;
 				}
 				
-				// 9-4. 페이징이 있으면 현재 조합을 페이지별로 실행한다.
+				// 9-4. 페이징이 있으면 현재 조합을 페이지별로 실행한다. 이어서 실행하는 첫 조합만 멈춘 페이지부터 시작한다.
+				Integer pageNo = currentCombinationNo == startCombinationNo ? startPageNo : null;
+				
 				requestSequence = executePagePagination(
 						externalApi,
 						paging,
@@ -293,6 +488,7 @@ public class ExternalApiExecutionService {
 						fireInstanceId,
 						requestSequence,
 						currentCombinationNo,
+						pageNo,
 						sourceExecutionId,
 						headers,
 						queryParams,
@@ -572,6 +768,7 @@ public class ExternalApiExecutionService {
 	 * @param fireInstanceId Quartz 실행 인스턴스 식별자
 	 * @param requestSequence 전체 실행의 시작 요청 순번
 	 * @param combinationNo 파라미터 조합 순번
+	 * @param startPageNo 시작 페이지 번호. null이면 페이징 설정의 시작 페이지
 	 * @param sourceExecutionId 직접 재처리한 이전 실행 식별자. 일반 실행 시 NULL
 	 * @param headers HTTP 요청 헤더
 	 * @param queryParams 쿼리 파라미터
@@ -585,30 +782,34 @@ public class ExternalApiExecutionService {
 			String fireInstanceId,
 			int requestSequence,
 			int combinationNo,
+			Integer startPageNo,
 			String sourceExecutionId,
 			Map<String, String> headers,
 			Map<String, String> queryParams,
 			Map<String, String> bodyParams) {
 		
-		// 1. 현재 조합의 페이징 시작 정보를 설정한다.
-		int currentPage = paging.getPageStart();
+		// 1. 현재 조합의 시작 페이지를 설정한다.
+		int currentPage = startPageNo != null ? startPageNo : paging.getPageStart();
 		
-		// 2. 현재 조합에서 사용할 최대 요청 횟수까지 반복한다.
-		for (int pageRequestCount = 1; pageRequestCount <= paging.getMaxRequestCount(); pageRequestCount++) {
+		// 2. 이어서 실행할 때도 이전 실행에서 요청한 페이지까지 세어 종료 판단과 최대 요청 횟수를 맞춘다.
+		int firstPageRequestCount = currentPage - paging.getPageStart() + 1;
+		
+		// 3. 현재 조합에서 사용할 최대 요청 횟수까지 반복한다.
+		for (int pageRequestCount = firstPageRequestCount; pageRequestCount <= paging.getMaxRequestCount(); pageRequestCount++) {
 			
-			// 3. 전체 실행의 최대 요청 횟수를 확인한다.
+			// 4. 전체 실행의 최대 요청 횟수를 확인한다.
 			if (requestSequence > maxTotalRequestCount) {
 				throw new IllegalStateException("External API 전체 최대 요청 횟수를 초과했습니다.");
 			}
 			
-			// 4. 현재 페이지 호출용 파라미터를 복사한다.
+			// 5. 현재 페이지 호출용 파라미터를 복사한다.
 			Map<String, String> pageQueryParams = new LinkedHashMap<>(queryParams);
 			Map<String, String> pageBodyParams = new LinkedHashMap<>(bodyParams);
 			
-			// 5. 현재 페이지 번호와 페이지 크기를 설정한다.
+			// 6. 현재 페이지 번호와 페이지 크기를 설정한다.
 			applyPagingParams(paging, currentPage, pageQueryParams, pageBodyParams);
 			
-			// 6. 현재 페이지의 External API를 호출한다.
+			// 7. 현재 페이지의 External API를 호출한다.
 			ResponseEntity<String> response = executeRequest(
 					externalApi,
 					executionId,
@@ -622,10 +823,10 @@ public class ExternalApiExecutionService {
 					pageBodyParams
 			);
 			
-			// 7. 응답에서 전체 데이터 건수를 조회한다.
+			// 8. 응답에서 전체 데이터 건수를 조회한다.
 			long totalCount = extractTotalCount(response.getBody(), paging.getTotalCountPath());
 			
-			// 8. 페이지 호출 정보를 기록한다.
+			// 9. 페이지 호출 정보를 기록한다.
 			log.info(
 					"External API 페이징 호출 완료. externalApiId: {}, requestSequence: {}, currentPage: {}, pageSize: {}, totalCount: {}",
 					externalApi.getExternalApiId(),
@@ -635,19 +836,19 @@ public class ExternalApiExecutionService {
 					totalCount
 			);
 			
-			// 9. 전체 요청 순번을 증가시킨다.
+			// 10. 전체 요청 순번을 증가시킨다.
 			requestSequence++;
 			
-			// 10. 현재 조합의 마지막 페이지이면 다음 요청 순번을 반환한다.
+			// 11. 현재 조합의 마지막 페이지이면 다음 요청 순번을 반환한다.
 			if ((long) pageRequestCount * paging.getPageSize() >= totalCount) {
 				return requestSequence;
 			}
 			
-			// 11. 다음 페이지 번호를 설정한다.
+			// 12. 다음 페이지 번호를 설정한다.
 			currentPage++;
 		}
 		
-		// 12. 최대 요청 횟수 안에 페이징이 종료되지 않으면 예외를 발생시킨다.
+		// 13. 최대 요청 횟수 안에 페이징이 종료되지 않으면 예외를 발생시킨다.
 		throw new IllegalStateException(
 				"External API 페이징 최대 요청 횟수를 초과했습니다. "
 						+ "externalApiId: " + externalApi.getExternalApiId()

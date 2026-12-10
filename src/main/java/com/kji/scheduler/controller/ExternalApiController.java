@@ -492,4 +492,59 @@ public class ExternalApiController {
 		}
 	}
 	
+	/**
+	 * 실패한 External API 실행을 멈춘 조합과 페이지부터 이어서 실행한다.
+	 *
+	 * @param executionId 재처리 대상 실행 식별자
+	 * @return RESUME 처리 결과
+	 */
+	@PostMapping("/resume")
+	public ResponseEntity<?> resumeExternalApi(@RequestParam(name = "executionId") String executionId) {
+		
+		try {
+			
+			// 1. 실패한 External API 실행을 멈춘 지점부터 이어서 실행한다.
+			externalApiExecutionService.resume(executionId);
+			
+			// 2. 이어서 실행 성공 결과를 반환한다.
+			return ResponseEntity.ok("External API 이어서 실행 성공");
+			
+		} catch (IllegalArgumentException e) {
+			return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
+			
+		} catch (IllegalStateException e) {
+			return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
+			
+		} catch (Exception e) {
+			log.error("External API 이어서 실행 중 오류가 발생했다. executionId={}", executionId, e);
+			return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+					.body("External API 이어서 실행 중 오류가 발생했습니다.");
+		}
+	}
+	
+	/**
+	 * 실패한 External API 실행을 이어서 실행할 시작 지점을 조회한다.
+	 *
+	 * @param executionId 재처리 대상 실행 식별자
+	 * @return 시작 조합, 남은 조합 수 또는 오류 메시지를 담은 HTTP 응답
+	 */
+	@GetMapping("/call-history/resume-point")
+	public ResponseEntity<?> getExternalApiResumePoint(@RequestParam(name = "executionId") String executionId) {
+		
+		try {
+			
+			// 1. 실패한 실행의 이어서 실행 시작 지점을 조회한다.
+			return ResponseEntity.ok(externalApiExecutionService.getResumePoint(executionId));
+			
+		} catch (IllegalArgumentException e) {
+			return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
+			
+		} catch (IllegalStateException e) {
+			return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
+			
+		} catch (Exception e) {
+			return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("External API 이어서 실행 위치 조회 실패: " + e.getMessage());
+		}
+	}
+	
 }
