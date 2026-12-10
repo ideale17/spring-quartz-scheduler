@@ -24,4 +24,8 @@ public class ExternalApiCallHistorySummaryDto {
 	private LocalDateTime startedAt;
 	private LocalDateTime finishedAt;
 	
+	// 재처리 방식(RESTART, RESUME)과 재처리 원본 실행. 일반 실행은 null
+	private String reprocessMode;
+	private String sourceExecutionId;
+	
 }
