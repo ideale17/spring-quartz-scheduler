@@ -36,6 +36,7 @@ class ExternalApiServiceOffsetTest {
 				mock(ExternalApiMapper.class),
 				mock(TransformAutoConfigMapper.class),
 				mock(DynamicJobService.class),
+				mock(TransformAutoConfigService.class),
 				mock(AesGcmEncryptionService.class),
 				3000);
 	}

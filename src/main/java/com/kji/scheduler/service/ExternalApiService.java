@@ -25,6 +25,7 @@ import com.kji.scheduler.dto.ExternalApiParamRepeatValueDto;
 import com.kji.scheduler.dto.ExternalApiRequestDto;
 import com.kji.scheduler.dto.ExternalApiSearchDto;
 import com.kji.scheduler.dto.JobInfoDto;
+import com.kji.scheduler.dto.TransformAutoConfigRequestDto;
 import com.kji.scheduler.mapper.ExternalApiMapper;
 import com.kji.scheduler.mapper.TransformAutoConfigMapper;
 
@@ -34,6 +35,7 @@ public class ExternalApiService {
 	private final ExternalApiMapper externalApiMapper;
 	private final TransformAutoConfigMapper transformAutoConfigMapper;
 	private final DynamicJobService dynamicJobService;
+	private final TransformAutoConfigService transformAutoConfigService;
 	private final AesGcmEncryptionService encryptionService;
 	
 	// 실행 1회 최대 요청 수. 반복값 개수와 반복 조합 수의 상한으로도 사용한다.
@@ -43,11 +45,13 @@ public class ExternalApiService {
 			ExternalApiMapper externalApiMapper,
 			TransformAutoConfigMapper transformAutoConfigMapper,
 			DynamicJobService dynamicJobService,
+			TransformAutoConfigService transformAutoConfigService,
 			AesGcmEncryptionService encryptionService,
 			@Value("${external-api.max-total-request-count}") int maxTotalRequestCount) {
 		this.externalApiMapper = externalApiMapper;
 		this.transformAutoConfigMapper = transformAutoConfigMapper;
 		this.dynamicJobService = dynamicJobService;
+		this.transformAutoConfigService = transformAutoConfigService;
 		this.encryptionService = encryptionService;
 		this.maxTotalRequestCount = maxTotalRequestCount;
 	}
@@ -195,7 +199,7 @@ public class ExternalApiService {
 	}
 	
 	/**
-	 * External API와 페이징 설정, 파라미터를 등록한다.
+	 * External API와 페이징 설정, 파라미터, 자동 가공 설정을 등록한다.
 	 *
 	 * @param request External API 등록 요청 정보
 	 * @return 생성된 External API 식별자
@@ -289,7 +293,17 @@ public class ExternalApiService {
 			
 		}
 		
-		// 13. 생성된 External API 식별자를 반환한다.
+		// 13. 자동 가공 설정이 있으면 같은 트랜잭션에서 검증하고 등록한다.
+		// 검증에 실패하면 External API 등록도 함께 롤백된다.
+		if (request.getAutoConfigs() != null && !request.getAutoConfigs().isEmpty()) {
+			
+			TransformAutoConfigRequestDto autoConfigRequest = new TransformAutoConfigRequestDto();
+			autoConfigRequest.setConfigs(request.getAutoConfigs());
+			
+			transformAutoConfigService.updateTransformAutoConfigs(externalApiId, autoConfigRequest);
+		}
+		
+		// 14. 생성된 External API 식별자를 반환한다.
 		return externalApiId;
 	}
 	
