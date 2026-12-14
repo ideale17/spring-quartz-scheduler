@@ -20,6 +20,7 @@ import com.kji.scheduler.dto.AnalysisModelRequestDto;
 import com.kji.scheduler.dto.AnalysisModelSearchDto;
 import com.kji.scheduler.dto.AnalysisModelVersionDto;
 import com.kji.scheduler.dto.AnalysisTargetColumnDto;
+import com.kji.scheduler.dto.AnalysisTargetTableDto;
 import com.kji.scheduler.dto.TransformRuleFieldDto;
 import com.kji.scheduler.dto.TransformRuleVersionDto;
 import com.kji.scheduler.mapper.AnalysisModelMapper;
@@ -27,16 +28,6 @@ import com.kji.scheduler.mapper.TransformRuleMapper;
 
 @Service
 public class AnalysisModelService {
-	
-	private static final Set<String> ALLOWED_TARGET_TABLES =
-			Set.of("public.real_estate_sale_trade");
-	
-	private static final Set<String> RESERVED_COLUMNS =
-			Set.of(
-					"sale_trade_id",
-					"analysis_load_source_id",
-					"source_item_no",
-					"created_at");
 	
 	private static final Set<String> CONVERT_TYPES =
 			Set.of(
@@ -48,14 +39,27 @@ public class AnalysisModelService {
 	private final AnalysisModelMapper mapper;
 	private final TransformRuleMapper transformRuleMapper;
 	private final ObjectMapper objectMapper;
+	private final AnalysisTargetTablePolicy targetTablePolicy;
 	
 	public AnalysisModelService(
 			AnalysisModelMapper mapper,
 			TransformRuleMapper transformRuleMapper,
-			ObjectMapper objectMapper) {
+			ObjectMapper objectMapper,
+			AnalysisTargetTablePolicy targetTablePolicy) {
 		this.mapper = mapper;
 		this.transformRuleMapper = transformRuleMapper;
 		this.objectMapper = objectMapper;
+		this.targetTablePolicy = targetTablePolicy;
+	}
+	
+	/**
+	 * 데이터 적재 대상으로 선택할 수 있는 업무 테이블 목록을 조회한다.
+	 *
+	 * @return 적재 대상 테이블 목록
+	 */
+	@Transactional(readOnly = true)
+	public List<AnalysisTargetTableDto> getTargetTableList() {
+		return targetTablePolicy.findTargetTables();
 	}
 	
 	/**
@@ -268,10 +272,8 @@ public class AnalysisModelService {
 		targetSchema = targetSchema.toLowerCase(Locale.ROOT);
 		targetTable = targetTable.toLowerCase(Locale.ROOT);
 		
-		// 2. 기존 등록 로직과 동일한 허용 테이블 정책을 적용한다.
-		if (!ALLOWED_TARGET_TABLES.contains(targetSchema + "." + targetTable)) {
-			throw new IllegalArgumentException("허용되지 않은 적재 대상 테이블입니다.");
-		}
+		// 2. 등록 로직과 동일한 적재 대상 테이블 규칙을 적용한다.
+		targetTablePolicy.validate(targetSchema, targetTable);
 		
 		// 3. 실제 DB 컬럼 정보를 조회한다.
 		List<AnalysisTargetColumnDto> columns = mapper.findTargetColumnList(targetSchema, targetTable);
@@ -392,9 +394,7 @@ public class AnalysisModelService {
 			throw new IllegalArgumentException("대상 스키마 또는 테이블명이 너무 깁니다.");
 		}
 		
-		if (!ALLOWED_TARGET_TABLES.contains(targetSchema + "." + targetTable)) {
-			throw new IllegalArgumentException("허용되지 않은 적재 대상 테이블입니다.");
-		}
+		targetTablePolicy.validate(targetSchema, targetTable);
 		
 		model.setTargetSchema(targetSchema);
 		model.setTargetTable(targetTable);
@@ -422,13 +422,24 @@ public class AnalysisModelService {
 		}
 		
 		// 6. 실제 업무 테이블 컬럼 목록을 조회한다.
-		List<String> targetColumns = mapper.findTargetColumnNames(targetSchema, targetTable);
+		List<AnalysisTargetColumnDto> targetColumns = mapper.findTargetColumnList(targetSchema, targetTable);
 		
 		if (targetColumns.isEmpty()) {
 			throw new IllegalArgumentException("적재 대상 테이블 정보를 찾을 수 없습니다.");
 		}
 		
-		Set<String> allowedColumns = new HashSet<>(targetColumns);
+		Set<String> allowedColumns = new HashSet<>();
+		Set<String> systemManagedColumns = new HashSet<>();
+		
+		for (AnalysisTargetColumnDto column : targetColumns) {
+			allowedColumns.add(column.getColumnName());
+			
+			// 적재 관리 컬럼과 자동 생성 컬럼(identity, 시퀀스 기본값 등)은 시스템이 채운다.
+			if (Boolean.TRUE.equals(column.getSystemManaged())
+					|| AnalysisTargetTablePolicy.LOAD_MANAGED_COLUMNS.contains(column.getColumnName())) {
+				systemManagedColumns.add(column.getColumnName());
+			}
+		}
 		
 		// 7. 필드 매핑 목록을 검증한다.
 		if (request.getFields() == null || request.getFields().isEmpty()) {
@@ -457,7 +468,7 @@ public class AnalysisModelService {
 				throw new IllegalArgumentException("DB에 존재하지 않는 대상 컬럼입니다: " + targetColumn);
 			}
 			
-			if (RESERVED_COLUMNS.contains(targetColumn)) {
+			if (systemManagedColumns.contains(targetColumn)) {
 				throw new IllegalArgumentException("시스템 관리 컬럼은 직접 매핑할 수 없습니다: " + targetColumn);
 			}
 			
@@ -538,7 +549,7 @@ public class AnalysisModelService {
 		for (String requiredColumn : requiredColumns) {
 			
 			// 분석 적재 시스템이 자동으로 채우는 관리 컬럼은 제외한다.
-			if (RESERVED_COLUMNS.contains(requiredColumn)) {
+			if (systemManagedColumns.contains(requiredColumn)) {
 				continue;
 			}
 			

@@ -298,9 +298,9 @@
          WHERE L.ANALYSIS_LOAD_SOURCE_ID = #{analysisLoadSourceId}
     </select>
     
-    <!-- 검증된 매핑 컬럼과 변환된 값으로 분석 데이터 저장 -->
-    <insert id="insertRealEstateSaleTrade">
-        INSERT INTO PUBLIC.REAL_ESTATE_SALE_TRADE (
+    <!-- 검증된 대상 테이블(따옴표로 감싼 이름)에 검증된 매핑 컬럼과 변환된 값으로 적재 데이터 저장 -->
+    <insert id="insertLoadRow">
+        INSERT INTO ${target} (
             ANALYSIS_LOAD_SOURCE_ID,
             SOURCE_ITEM_NO,
             <foreach collection="values" item="field" separator=",">

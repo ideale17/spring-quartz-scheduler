@@ -12,6 +12,7 @@ import com.kji.scheduler.dto.AnalysisModelFieldRowDto;
 import com.kji.scheduler.dto.AnalysisModelSearchDto;
 import com.kji.scheduler.dto.AnalysisModelVersionDto;
 import com.kji.scheduler.dto.AnalysisTargetColumnDto;
+import com.kji.scheduler.dto.AnalysisTargetTableDto;
 
 @Mapper
 public interface AnalysisModelMapper {
@@ -24,6 +25,19 @@ public interface AnalysisModelMapper {
 	/**
 	 * 대상 업무 테이블에 존재하는 컬럼명을 조회한다.
 	 */
+	/**
+	 * 허용 스키마에서 적재 관리 컬럼을 가진 테이블을 조회한다.
+	 *
+	 * @param targetSchemas 허용 스키마 목록
+	 * @param targetSchema 특정 스키마로 제한할 때 사용. null이면 전체
+	 * @param targetTable 특정 테이블로 제한할 때 사용. null이면 전체
+	 * @return 적재 대상 테이블 목록
+	 */
+	List<AnalysisTargetTableDto> findLoadTargetTables(
+			@Param("targetSchemas") List<String> targetSchemas,
+			@Param("targetSchema") String targetSchema,
+			@Param("targetTable") String targetTable);
+	
 	List<String> findTargetColumnNames(
 			@Param("targetSchema") String targetSchema,
 			@Param("targetTable") String targetTable);

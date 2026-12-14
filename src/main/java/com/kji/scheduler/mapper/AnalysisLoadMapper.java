@@ -118,14 +118,16 @@ public interface AnalysisLoadMapper {
 	AnalysisLoadSourceDto findAnalysisLoadSource(@Param("analysisLoadSourceId") Long analysisLoadSourceId);
 	
 	/**
-	 * 변환된 분석 데이터를 업무 테이블에 저장한다.
+	 * 변환된 데이터를 적재 대상 업무 테이블에 저장한다.
 	 *
+	 * @param target 검증 후 따옴표로 감싼 대상 테이블 이름("schema"."table")
 	 * @param analysisLoadSourceId 적재 작업 식별자
 	 * @param sourceItemNo 가공 결과 배열 항목 순번
 	 * @param values DB 컬럼과 변환된 값 목록
 	 * @return 저장된 행 수
 	 */
-	int insertRealEstateSaleTrade(
+	int insertLoadRow(
+			@Param("target") String target,
 			@Param("analysisLoadSourceId") Long analysisLoadSourceId,
 			@Param("sourceItemNo") int sourceItemNo,
 			@Param("values") List<AnalysisLoadColumnValueDto> values);
