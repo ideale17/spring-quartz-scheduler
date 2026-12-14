@@ -91,7 +91,7 @@ public class AnalysisLoadWorkerJob extends QuartzJobBean {
 		
 		for (AnalysisLoadScopeTargetDto target : targets) {
 			try {
-				replacedCount += analysisLoadScopeService.cleanupScope(target.getAnalysisModelId(), target.getScopeKey());
+				replacedCount += analysisLoadScopeService.cleanupScope(target.getAnalysisModelId(), target.getScopeHash());
 			} catch (Exception e) {
 				log.error("범위 정리 실패. analysisModelId: {}, scopeKey: {}",
 						target.getAnalysisModelId(), target.getScopeKey(), e);

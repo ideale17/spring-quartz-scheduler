@@ -58,17 +58,17 @@ public class AnalysisLoadScopeService {
 	 * 한 범위의 이전 적재분을 정리한다.
 	 *
 	 * @param analysisModelId 모델 식별자
-	 * @param scopeKey 범위 키
+	 * @param scopeHash 범위 해시
 	 * @return 교체 처리한 적재 단위 수
 	 */
 	@Transactional
-	public int cleanupScope(Long analysisModelId, String scopeKey) {
+	public int cleanupScope(Long analysisModelId, String scopeHash) {
 		
 		// 1. 정리 중 같은 범위의 적재 단위가 바뀌지 않도록 잠근다.
-		mapper.lockScopeLoadSources(analysisModelId, scopeKey);
+		mapper.lockScopeLoadSources(analysisModelId, scopeHash);
 		
 		// 2. 같은 범위의 교체 전 적재 단위를 조회한다.
-		List<AnalysisLoadScopeSourceDto> sources = mapper.findScopeLoadSources(analysisModelId, scopeKey);
+		List<AnalysisLoadScopeSourceDto> sources = mapper.findScopeLoadSources(analysisModelId, scopeHash);
 		
 		if (sources.isEmpty()) {
 			return 0;

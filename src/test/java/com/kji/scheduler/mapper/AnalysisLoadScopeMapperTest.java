@@ -1,6 +1,7 @@
 package com.kji.scheduler.mapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.io.InputStream;
 import java.sql.ResultSet;
@@ -29,8 +30,8 @@ import com.kji.scheduler.service.AnalysisLoadScopeService;
  */
 class AnalysisLoadScopeMapperTest {
 
-	private static final String SCOPE = "DEAL_YMD=202401|LAWD_CD=11110";
-	private static final String SCOPE_INCOMPLETE = "DEAL_YMD=202402|LAWD_CD=11110";
+	private static final String SCOPE = "hash-202401";
+	private static final String SCOPE_INCOMPLETE = "hash-202402";
 
 	private SqlSession session;
 	private AnalysisLoadMapper mapper;
@@ -67,7 +68,7 @@ class AnalysisLoadScopeMapperTest {
 					CREATE TABLE SCHED_ANALYSIS_MODEL_VERSION (ANALYSIS_MODEL_VERSION_ID BIGINT PRIMARY KEY, ANALYSIS_MODEL_ID BIGINT);
 					CREATE TABLE SCHED_ANALYSIS_LOAD_SOURCE (
 					    ANALYSIS_LOAD_SOURCE_ID BIGINT PRIMARY KEY, ANALYSIS_MODEL_VERSION_ID BIGINT, RAW_DATA_ID BIGINT,
-					    STATUS VARCHAR(20), SCOPE_KEY VARCHAR(1000), SCOPE_CHAIN_ID VARCHAR(36),
+					    STATUS VARCHAR(20), SCOPE_KEY VARCHAR(1000), SCOPE_HASH VARCHAR(64), SCOPE_CHAIN_ID VARCHAR(36),
 					    REPLACED_AT TIMESTAMP, REPLACED_BY_LOAD_SOURCE_ID BIGINT, UPDATED_AT TIMESTAMP
 					);
 					CREATE SCHEMA IF NOT EXISTS PUBLIC;
@@ -101,16 +102,16 @@ class AnalysisLoadScopeMapperTest {
 					    (6, 'd1', 401),
 					    (7, 'e1', 501), (8, 'e1', 502);
 					INSERT INTO SCHED_ANALYSIS_LOAD_SOURCE VALUES
-					    (1, 51, 1, 'SUCCESS', 'DEAL_YMD=202401|LAWD_CD=11110', 'a1', NULL, NULL, '2026-12-12 10:10:00'),
-					    (2, 51, 2, 'SUCCESS', 'DEAL_YMD=202401|LAWD_CD=11110', 'a1', NULL, NULL, '2026-12-12 10:10:00'),
-					    (3, 51, 3, 'SUCCESS', 'DEAL_YMD=202401|LAWD_CD=11110', 'b1', NULL, NULL, '2026-12-13 10:10:00'),
-					    (4, 51, 4, 'SUCCESS', 'DEAL_YMD=202401|LAWD_CD=11110', 'b1', NULL, NULL, '2026-12-13 11:10:00'),
-					    (5, 51, 5, 'SUCCESS', 'DEAL_YMD=202401|LAWD_CD=11110', 'c1', NULL, NULL, '2026-12-14 10:10:00'),
-					    (6, 51, 6, 'SUCCESS', 'DEAL_YMD=202402|LAWD_CD=11110', 'd1', NULL, NULL, '2026-12-12 09:10:00'),
-					    (7, 51, 7, 'SUCCESS', 'DEAL_YMD=202402|LAWD_CD=11110', 'e1', NULL, NULL, '2026-12-13 09:10:00'),
-					    (8, 51, 8, 'FAILED', 'DEAL_YMD=202402|LAWD_CD=11110', 'e1', NULL, NULL, '2026-12-13 09:10:00'),
-					    (9, 61, 1, 'SUCCESS', 'DEAL_YMD=202401|LAWD_CD=11110', 'a1', NULL, NULL, '2026-12-12 10:10:00'),
-					    (10, 61, 3, 'SUCCESS', 'DEAL_YMD=202401|LAWD_CD=11110', 'b1', NULL, NULL, '2026-12-13 10:10:00');
+					    (1, 51, 1, 'SUCCESS', '{"DEAL_YMD":"202401","LAWD_CD":"11110"}', 'hash-202401', 'a1', NULL, NULL, '2026-12-12 10:10:00'),
+					    (2, 51, 2, 'SUCCESS', '{"DEAL_YMD":"202401","LAWD_CD":"11110"}', 'hash-202401', 'a1', NULL, NULL, '2026-12-12 10:10:00'),
+					    (3, 51, 3, 'SUCCESS', '{"DEAL_YMD":"202401","LAWD_CD":"11110"}', 'hash-202401', 'b1', NULL, NULL, '2026-12-13 10:10:00'),
+					    (4, 51, 4, 'SUCCESS', '{"DEAL_YMD":"202401","LAWD_CD":"11110"}', 'hash-202401', 'b1', NULL, NULL, '2026-12-13 11:10:00'),
+					    (5, 51, 5, 'SUCCESS', '{"DEAL_YMD":"202401","LAWD_CD":"11110"}', 'hash-202401', 'c1', NULL, NULL, '2026-12-14 10:10:00'),
+					    (6, 51, 6, 'SUCCESS', '{"DEAL_YMD":"202402","LAWD_CD":"11110"}', 'hash-202402', 'd1', NULL, NULL, '2026-12-12 09:10:00'),
+					    (7, 51, 7, 'SUCCESS', '{"DEAL_YMD":"202402","LAWD_CD":"11110"}', 'hash-202402', 'e1', NULL, NULL, '2026-12-13 09:10:00'),
+					    (8, 51, 8, 'FAILED', '{"DEAL_YMD":"202402","LAWD_CD":"11110"}', 'hash-202402', 'e1', NULL, NULL, '2026-12-13 09:10:00'),
+					    (9, 61, 1, 'SUCCESS', '{"DEAL_YMD":"202401","LAWD_CD":"11110"}', 'hash-202401', 'a1', NULL, NULL, '2026-12-12 10:10:00'),
+					    (10, 61, 3, 'SUCCESS', '{"DEAL_YMD":"202401","LAWD_CD":"11110"}', 'hash-202401', 'b1', NULL, NULL, '2026-12-13 10:10:00');
 					INSERT INTO PUBLIC.REAL_ESTATE_SALE_TRADE VALUES
 					    (1001, 1), (1002, 1), (2001, 2), (3001, 3), (4001, 4), (5001, 5), (6001, 6), (7001, 7);
 					""");
@@ -154,8 +155,10 @@ class AnalysisLoadScopeMapperTest {
 		AnalysisLoadScopeService service = new AnalysisLoadScopeService(mapper);
 
 		assertThat(service.findCleanupTargets(10))
-				.extracting(AnalysisLoadScopeTargetDto::getScopeKey)
-				.containsExactly(SCOPE, SCOPE_INCOMPLETE);
+				.extracting(AnalysisLoadScopeTargetDto::getScopeHash, AnalysisLoadScopeTargetDto::getScopeKey)
+				.containsExactly(
+						tuple(SCOPE, "{\"DEAL_YMD\":\"202401\",\"LAWD_CD\":\"11110\"}"),
+						tuple(SCOPE_INCOMPLETE, "{\"DEAL_YMD\":\"202402\",\"LAWD_CD\":\"11110\"}"));
 
 		assertThat(service.cleanupScope(5L, SCOPE)).isEqualTo(2);
 

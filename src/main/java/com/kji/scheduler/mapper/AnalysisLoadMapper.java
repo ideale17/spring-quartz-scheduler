@@ -172,6 +172,7 @@ public interface AnalysisLoadMapper {
 	int updateLoadScope(
 			@Param("analysisLoadSourceId") Long analysisLoadSourceId,
 			@Param("scopeKey") String scopeKey,
+			@Param("scopeHash") String scopeHash,
 			@Param("scopeChainId") String scopeChainId);
 	
 	/**
@@ -184,14 +185,14 @@ public interface AnalysisLoadMapper {
 	 */
 	List<Long> lockScopeLoadSources(
 			@Param("analysisModelId") Long analysisModelId,
-			@Param("scopeKey") String scopeKey);
+			@Param("scopeHash") String scopeHash);
 	
 	/**
 	 * 범위의 교체 전 적재 단위와 실행 묶음 정보를 조회한다.
 	 */
 	List<AnalysisLoadScopeSourceDto> findScopeLoadSources(
 			@Param("analysisModelId") Long analysisModelId,
-			@Param("scopeKey") String scopeKey);
+			@Param("scopeHash") String scopeHash);
 	
 	/**
 	 * 실행 묶음이 범위를 끝까지 받았고 받은 원본을 모두 적재했는지 확인한다.

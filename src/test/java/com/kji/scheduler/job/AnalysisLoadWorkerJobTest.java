@@ -57,17 +57,17 @@ class AnalysisLoadWorkerJobTest {
 
 	@Test
 	void cleansUpReplacedScopesAfterExecutingLoads() throws Exception {
-		AnalysisLoadScopeTargetDto first = target(1L, "DEAL_YMD=202401|LAWD_CD=11110");
-		AnalysisLoadScopeTargetDto second = target(1L, "DEAL_YMD=202401|LAWD_CD=11140");
+		AnalysisLoadScopeTargetDto first = target(1L, "hash-1");
+		AnalysisLoadScopeTargetDto second = target(1L, "hash-2");
 		when(scopeService.findCleanupTargets(100)).thenReturn(List.of(first, second));
-		when(scopeService.cleanupScope(1L, first.getScopeKey())).thenThrow(new IllegalStateException("정리 실패"));
+		when(scopeService.cleanupScope(1L, first.getScopeHash())).thenThrow(new IllegalStateException("정리 실패"));
 
 		job.execute(context);
 
 		InOrder order = inOrder(worker, scopeService);
 		order.verify(worker).processBatch(100);
 		order.verify(scopeService).findCleanupTargets(100);
-		verify(scopeService).cleanupScope(1L, second.getScopeKey());
+		verify(scopeService).cleanupScope(1L, second.getScopeHash());
 	}
 
 	@Test
@@ -83,10 +83,10 @@ class AnalysisLoadWorkerJobTest {
 		verify(scopeService, never()).findCleanupTargets(100);
 	}
 
-	private AnalysisLoadScopeTargetDto target(Long modelId, String scopeKey) {
+	private AnalysisLoadScopeTargetDto target(Long modelId, String scopeHash) {
 		AnalysisLoadScopeTargetDto target = new AnalysisLoadScopeTargetDto();
 		target.setAnalysisModelId(modelId);
-		target.setScopeKey(scopeKey);
+		target.setScopeHash(scopeHash);
 		return target;
 	}
 }

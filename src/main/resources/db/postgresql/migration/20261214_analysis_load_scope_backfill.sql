@@ -9,8 +9,9 @@
 -- 4. 아래 [미리보기]로 건수 확인
 -- 5. [적용] 실행. 이후 적재 Worker가 실행될 때마다 범위 정리가 조금씩 진행된다.
 --
--- 범위 키는 애플리케이션과 같은 규칙으로 만든다.
--- - 범위 파라미터 이름순(대소문자 구분, 코드 순서)으로 NAME=value 를 | 로 연결
+-- 범위 키와 해시는 애플리케이션과 같은 규칙으로 만든다.
+-- - 범위 키: 범위 파라미터 이름순(대소문자 구분, 코드 순서)으로 정렬한 JSON 객체 {"NAME":"value",...} (공백 없음)
+-- - 범위 해시: 범위 키(UTF-8)의 SHA-256 소문자 16진수
 -- - 같은 이름의 요청 파라미터가 여러 개면 QUERY 위치를 우선하고, 그다음 먼저 저장된 값을 사용
 -- - 실행 묶음은 이어서 실행(RESUME)을 거슬러 올라간 최초 실행 ID
 -- 범위 파라미터가 하나라도 없는 적재 단위는 채우지 않고 기존대로 남는다(정리 대상 아님).
@@ -119,7 +120,10 @@ SCOPE AS (
            T.EXECUTION_ID,
            COUNT(R.PARAM_NAME) AS MATCHED_COUNT,
            COUNT(*) AS SCOPE_COUNT,
-           STRING_AGG(S.PARAM_NAME || '=' || COALESCE(R.PARAM_VALUE, ''), '|' ORDER BY S.PARAM_NAME COLLATE "C") AS SCOPE_KEY
+           '{' || STRING_AGG(
+                      TO_JSON(S.PARAM_NAME::TEXT)::TEXT || ':' || COALESCE(TO_JSON(R.PARAM_VALUE::TEXT)::TEXT, 'null'),
+                      ',' ORDER BY S.PARAM_NAME COLLATE "C"
+                  ) || '}' AS SCOPE_KEY
       FROM TARGET T
      INNER JOIN SCHED_ANALYSIS_MODEL_SCOPE_PARAM S
         ON S.ANALYSIS_MODEL_ID = T.ANALYSIS_MODEL_ID
@@ -131,13 +135,13 @@ SCOPE AS (
 )
 UPDATE SCHED_ANALYSIS_LOAD_SOURCE L
    SET SCOPE_KEY = S.SCOPE_KEY,
+       SCOPE_HASH = ENCODE(SHA256(CONVERT_TO(S.SCOPE_KEY, 'UTF8')), 'hex'),
        SCOPE_CHAIN_ID = COALESCE(C.ROOT_EXECUTION_ID, S.EXECUTION_ID)
   FROM SCOPE S
   LEFT JOIN CHAIN_ROOT C
     ON C.EXECUTION_ID = S.EXECUTION_ID
  WHERE L.ANALYSIS_LOAD_SOURCE_ID = S.ANALYSIS_LOAD_SOURCE_ID
-   AND S.MATCHED_COUNT = S.SCOPE_COUNT
-   AND LENGTH(S.SCOPE_KEY) <= 1000;
+   AND S.MATCHED_COUNT = S.SCOPE_COUNT;
 
 -- 채운 결과 확인: 모델별 범위 수와 정리 대상 범위 수(같은 범위에 실행 묶음이 둘 이상)
 SELECT ANALYSIS_MODEL_ID,
@@ -145,16 +149,16 @@ SELECT ANALYSIS_MODEL_ID,
        COUNT(*) FILTER (WHERE CHAIN_COUNT > 1) AS MULTI_CHAIN_SCOPE_COUNT
   FROM (
         SELECT V.ANALYSIS_MODEL_ID,
-               L.SCOPE_KEY,
+               L.SCOPE_HASH,
                COUNT(DISTINCT L.SCOPE_CHAIN_ID) AS CHAIN_COUNT
           FROM SCHED_ANALYSIS_LOAD_SOURCE L
          INNER JOIN SCHED_ANALYSIS_MODEL_VERSION V
             ON L.ANALYSIS_MODEL_VERSION_ID = V.ANALYSIS_MODEL_VERSION_ID
-         WHERE L.SCOPE_KEY IS NOT NULL
+         WHERE L.SCOPE_HASH IS NOT NULL
            AND L.REPLACED_AT IS NULL
            AND L.STATUS = 'SUCCESS'
          GROUP BY V.ANALYSIS_MODEL_ID,
-                  L.SCOPE_KEY
+                  L.SCOPE_HASH
        ) X
  GROUP BY ANALYSIS_MODEL_ID
  ORDER BY ANALYSIS_MODEL_ID;

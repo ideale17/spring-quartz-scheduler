@@ -9,6 +9,7 @@ import lombok.Data;
 public class AnalysisLoadScopeTargetDto {
 	
 	private Long analysisModelId;
+	private String scopeHash;
 	private String scopeKey;
 	
 }

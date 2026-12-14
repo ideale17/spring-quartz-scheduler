@@ -386,6 +386,7 @@
     <update id="updateLoadScope">
         UPDATE SCHED_ANALYSIS_LOAD_SOURCE
            SET SCOPE_KEY = #{scopeKey},
+               SCOPE_HASH = #{scopeHash},
                SCOPE_CHAIN_ID = #{scopeChainId},
                UPDATED_AT = CURRENT_TIMESTAMP
          WHERE ANALYSIS_LOAD_SOURCE_ID = #{analysisLoadSourceId}
@@ -395,18 +396,19 @@
     <!-- 범위 교체 모델에서 같은 범위에 실행 묶음이 둘 이상이거나 같은 원본이 여러 번 적재된 범위 조회 -->
     <select id="findScopeCleanupTargets" resultType="com.kji.scheduler.dto.AnalysisLoadScopeTargetDto">
         SELECT V.ANALYSIS_MODEL_ID,
-               L.SCOPE_KEY
+               L.SCOPE_HASH,
+               MIN(L.SCOPE_KEY) AS SCOPE_KEY
           FROM SCHED_ANALYSIS_LOAD_SOURCE L
          INNER JOIN SCHED_ANALYSIS_MODEL_VERSION V
             ON L.ANALYSIS_MODEL_VERSION_ID = V.ANALYSIS_MODEL_VERSION_ID
          INNER JOIN SCHED_ANALYSIS_MODEL M
             ON V.ANALYSIS_MODEL_ID = M.ANALYSIS_MODEL_ID
          WHERE M.LOAD_STRATEGY = 'REPLACE_SCOPE'
-           AND L.SCOPE_KEY IS NOT NULL
+           AND L.SCOPE_HASH IS NOT NULL
            AND L.REPLACED_AT IS NULL
            AND L.STATUS = 'SUCCESS'
          GROUP BY V.ANALYSIS_MODEL_ID,
-                  L.SCOPE_KEY
+                  L.SCOPE_HASH
         HAVING COUNT(DISTINCT L.SCOPE_CHAIN_ID) <![CDATA[ > ]]> 1
             OR COUNT(*) <![CDATA[ > ]]> COUNT(DISTINCT L.RAW_DATA_ID)
          ORDER BY MAX(L.UPDATED_AT) DESC,
@@ -418,7 +420,7 @@
     <select id="lockScopeLoadSources" resultType="long">
         SELECT L.ANALYSIS_LOAD_SOURCE_ID
           FROM SCHED_ANALYSIS_LOAD_SOURCE L
-         WHERE L.SCOPE_KEY = #{scopeKey}
+         WHERE L.SCOPE_HASH = #{scopeHash}
            AND L.REPLACED_AT IS NULL
            AND L.ANALYSIS_MODEL_VERSION_ID IN (
                SELECT ANALYSIS_MODEL_VERSION_ID
@@ -447,7 +449,7 @@
           LEFT JOIN SCHED_EXTERNAL_API_EXEC_LOG E
             ON L.SCOPE_CHAIN_ID = E.EXECUTION_ID
          WHERE V.ANALYSIS_MODEL_ID = #{analysisModelId}
-           AND L.SCOPE_KEY = #{scopeKey}
+           AND L.SCOPE_HASH = #{scopeHash}
            AND L.REPLACED_AT IS NULL
          ORDER BY L.ANALYSIS_LOAD_SOURCE_ID
     </select>

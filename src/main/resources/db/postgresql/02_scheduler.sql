@@ -1471,7 +1471,8 @@ CREATE TABLE sched_analysis_load_source (
     error_message VARCHAR(2000),
     started_at TIMESTAMP(6),
     finished_at TIMESTAMP(6),
-    scope_key VARCHAR(1000),
+    scope_key TEXT,
+    scope_hash CHAR(64),
     scope_chain_id VARCHAR(36),
     replaced_at TIMESTAMP(6),
     replaced_by_load_source_id BIGINT,
@@ -1531,8 +1532,8 @@ CREATE INDEX idx_analysis_load_source_result
 
 -- 같은 범위의 적재 이력을 찾아 이전 적재분을 교체하기 위한 인덱스
 CREATE INDEX idx_analysis_load_source_scope
-    ON sched_analysis_load_source (scope_key, scope_chain_id)
-    WHERE scope_key IS NOT NULL
+    ON sched_analysis_load_source (scope_hash, scope_chain_id)
+    WHERE scope_hash IS NOT NULL
       AND replaced_at IS NULL;
 
 COMMENT ON TABLE sched_analysis_load_source
@@ -1569,7 +1570,10 @@ COMMENT ON COLUMN sched_analysis_load_source.finished_at
 IS '분석 데이터 적재 작업 종료 일시';
 
 COMMENT ON COLUMN sched_analysis_load_source.scope_key
-IS 'REPLACE_SCOPE 모델의 적재 범위 키. 범위 파라미터를 이름순으로 NAME=value 형식으로 |로 연결';
+IS 'REPLACE_SCOPE 모델의 적재 범위(표시용). 범위 파라미터를 이름순으로 정렬한 JSON 객체';
+
+COMMENT ON COLUMN sched_analysis_load_source.scope_hash
+IS 'scope_key(UTF-8)의 SHA-256 16진수 값. 같은 범위 비교와 묶음에 사용';
 
 COMMENT ON COLUMN sched_analysis_load_source.scope_chain_id
 IS '원본 실행과 이어서 실행을 묶은 실행 묶음의 최초 execution_id';

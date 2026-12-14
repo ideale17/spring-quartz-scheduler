@@ -1,11 +1,15 @@
 package com.kji.scheduler.service;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -219,13 +223,13 @@ public class AnalysisLoadExecutionService {
 			scopeChainId = source.getExecutionId();
 		}
 		
-		if (loadMapper.updateLoadScope(source.getAnalysisLoadSourceId(), scopeKey, scopeChainId) != 1) {
+		if (loadMapper.updateLoadScope(source.getAnalysisLoadSourceId(), scopeKey, hashScopeKey(scopeKey), scopeChainId) != 1) {
 			throw new IllegalStateException("적재 범위 저장에 실패했습니다.");
 		}
 	}
 	
 	/**
-	 * 범위 파라미터 값을 이름순으로 NAME=value 형식으로 연결해 범위 키를 만든다.
+	 * 범위 파라미터 값을 이름순으로 정렬한 JSON 객체 문자열로 범위 키를 만든다.
 	 * 같은 이름의 요청 파라미터가 여러 개면 앞의 값(Query 우선)을 사용한다.
 	 *
 	 * @param scopeParams 모델의 범위 파라미터 이름
@@ -252,22 +256,72 @@ public class AnalysisLoadExecutionService {
 			scopeValues.put(paramName, paramValues.get(paramName));
 		}
 		
-		// 3. NAME=value 형식으로 연결한다.
-		StringBuilder scopeKey = new StringBuilder();
+		// 3. 이름순 JSON 객체로 만든다. 범위 채우기 SQL과 같은 문자열이 되도록 직접 작성한다.
+		StringBuilder scopeKey = new StringBuilder("{");
 		
 		for (Map.Entry<String, String> entry : scopeValues.entrySet()) {
-			if (scopeKey.length() > 0) {
-				scopeKey.append('|');
+			if (scopeKey.length() > 1) {
+				scopeKey.append(',');
 			}
 			
-			scopeKey.append(entry.getKey()).append('=').append(entry.getValue() == null ? "" : entry.getValue());
+			scopeKey.append(toJsonString(entry.getKey())).append(':').append(toJsonString(entry.getValue()));
 		}
 		
-		if (scopeKey.length() > 1000) {
-			throw new IllegalStateException("적재 범위 키가 너무 깁니다.");
+		return scopeKey.append('}').toString();
+	}
+	
+	/**
+	 * 문자열을 JSON 문자열 값으로 변환한다. PostgreSQL to_json(text)과 같은 규칙으로 이스케이프한다.
+	 *
+	 * @param value 원본 문자열
+	 * @return JSON 문자열 값. null이면 null
+	 */
+	static String toJsonString(String value) {
+		
+		if (value == null) {
+			return "null";
 		}
 		
-		return scopeKey.toString();
+		StringBuilder json = new StringBuilder(value.length() + 2).append('"');
+		
+		for (int i = 0; i < value.length(); i++) {
+			char c = value.charAt(i);
+			
+			switch (c) {
+				case '"' -> json.append("\\\"");
+				case '\\' -> json.append("\\\\");
+				case '\b' -> json.append("\\b");
+				case '\f' -> json.append("\\f");
+				case '\n' -> json.append("\\n");
+				case '\r' -> json.append("\\r");
+				case '\t' -> json.append("\\t");
+				default -> {
+					if (c < 0x20) {
+						json.append(String.format("\\u%04x", (int) c));
+					} else {
+						json.append(c);
+					}
+				}
+			}
+		}
+		
+		return json.append('"').toString();
+	}
+	
+	/**
+	 * 범위 키(UTF-8)의 SHA-256 값을 소문자 16진수로 만든다.
+	 *
+	 * @param scopeKey 범위 키
+	 * @return 64자리 16진수 해시
+	 */
+	static String hashScopeKey(String scopeKey) {
+		
+		try {
+			byte[] digest = MessageDigest.getInstance("SHA-256").digest(scopeKey.getBytes(StandardCharsets.UTF_8));
+			return HexFormat.of().formatHex(digest);
+		} catch (NoSuchAlgorithmException e) {
+			throw new IllegalStateException("SHA-256을 사용할 수 없습니다.", e);
+		}
 	}
 	
 	/**
