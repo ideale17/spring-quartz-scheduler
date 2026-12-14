@@ -21,6 +21,7 @@ Quartz Job을 통한 예약 실행과 별도의 직접 실행 흐름에서 공�
 
 ### API 설정 및 실행
 - `ExternalApiService`: API 설정 등록·조회·수정·삭제 및 검증. 등록 요청의 자동 가공 설정(`autoConfigs`)은 `TransformAutoConfigService`로 같은 트랜잭션에서 검증·저장하며, 실패하면 API 등록도 롤백한다.
+- API 복사: 화면이 원본 설정으로 등록 화면을 채우고 `copySourceExternalApiId`와 함께 등록한다. 인증 방식이 원본과 같고 비밀값(Key 값, Token, Basic 비밀번호)을 비워 두면 원본 값을 사용한다. 실행 이력, 수집 데이터, Job은 복사하지 않는다.
 - `ExternalApiCallJob`: Quartz 기반 수집 실행 진입점
 - `ExternalApiExecutionService`: 외부 API 전체 실행 흐름
 
