@@ -23,5 +23,8 @@ public class AnalysisLoadHistoryDto {
 	private Integer loadedCount;
 	private String errorMessage;
 	private LocalDateTime processedAt;
+	private String scopeKey;
+	private LocalDateTime replacedAt;
+	private Long replacedByLoadSourceId;
 	
 }

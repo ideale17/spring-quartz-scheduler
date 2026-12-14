@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +19,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kji.scheduler.dto.AnalysisLoadColumnValueDto;
+import com.kji.scheduler.dto.AnalysisLoadRequestParamDto;
 import com.kji.scheduler.dto.AnalysisLoadSourceDto;
 import com.kji.scheduler.dto.AnalysisModelFieldDto;
 import com.kji.scheduler.dto.AnalysisModelRequestDto;
@@ -175,11 +177,97 @@ public class AnalysisLoadExecutionService {
 			loadedCount++;
 		}
 		
-		// 11. 전체 저장 성공 후 적재 건수와 상태를 변경한다.
+		// 11. 범위 교체 모델이면 이 적재의 범위 키와 실행 묶음을 기록한다.
+		if ("REPLACE_SCOPE".equals(source.getLoadStrategy())) {
+			recordLoadScope(source);
+		}
+		
+		// 12. 전체 저장 성공 후 적재 건수와 상태를 변경한다.
 		if (loadMapper.markLoadSuccess(analysisLoadSourceId, loadedCount) != 1) {
 			throw new IllegalStateException("적재 작업 성공 상태 변경에 실패했습니다.");
 		}
 		
+	}
+	
+	/**
+	 * 원본 요청 파라미터에서 모델의 범위 파라미터 값을 골라 범위 키를 만들고,
+	 * 이어서 실행을 묶은 실행 묶음 ID와 함께 적재 단위에 저장한다.
+	 *
+	 * @param source 실행 중인 적재 작업
+	 */
+	private void recordLoadScope(AnalysisLoadSourceDto source) {
+		
+		// 1. 모델의 범위 파라미터 이름을 조회한다.
+		List<String> scopeParams = modelMapper.findAnalysisModelScopeParams(source.getAnalysisModelId());
+		
+		if (scopeParams == null || scopeParams.isEmpty()) {
+			throw new IllegalStateException("범위 교체 적재 모델에 범위 파라미터가 없습니다.");
+		}
+		
+		// 2. 원본 요청과 실행 정보가 있는지 확인한다.
+		if (source.getRequestId() == null || source.getExecutionId() == null) {
+			throw new IllegalStateException("원본 요청 정보가 없어 적재 범위를 확인할 수 없습니다.");
+		}
+		
+		// 3. 원본 요청 파라미터에서 범위 키를 만든다.
+		String scopeKey = buildScopeKey(scopeParams, loadMapper.findRequestParams(source.getRequestId()));
+		
+		// 4. 이어서 실행은 원본 실행과 같은 실행 묶음으로 저장한다.
+		String scopeChainId = loadMapper.findExecutionChainRootId(source.getExecutionId());
+		
+		if (scopeChainId == null) {
+			scopeChainId = source.getExecutionId();
+		}
+		
+		if (loadMapper.updateLoadScope(source.getAnalysisLoadSourceId(), scopeKey, scopeChainId) != 1) {
+			throw new IllegalStateException("적재 범위 저장에 실패했습니다.");
+		}
+	}
+	
+	/**
+	 * 범위 파라미터 값을 이름순으로 NAME=value 형식으로 연결해 범위 키를 만든다.
+	 * 같은 이름의 요청 파라미터가 여러 개면 앞의 값(Query 우선)을 사용한다.
+	 *
+	 * @param scopeParams 모델의 범위 파라미터 이름
+	 * @param requestParams 원본 요청 파라미터
+	 * @return 범위 키
+	 */
+	static String buildScopeKey(List<String> scopeParams, List<AnalysisLoadRequestParamDto> requestParams) {
+		
+		// 1. 원본 요청 파라미터를 이름별로 정리한다.
+		Map<String, String> paramValues = new HashMap<>();
+		
+		for (AnalysisLoadRequestParamDto param : requestParams) {
+			paramValues.putIfAbsent(param.getParamName(), param.getParamValue());
+		}
+		
+		// 2. 범위 파라미터를 이름순으로 정렬한다.
+		Map<String, String> scopeValues = new TreeMap<>();
+		
+		for (String paramName : scopeParams) {
+			if (!paramValues.containsKey(paramName)) {
+				throw new IllegalStateException("원본 요청에 적재 범위 파라미터가 없습니다: " + paramName);
+			}
+			
+			scopeValues.put(paramName, paramValues.get(paramName));
+		}
+		
+		// 3. NAME=value 형식으로 연결한다.
+		StringBuilder scopeKey = new StringBuilder();
+		
+		for (Map.Entry<String, String> entry : scopeValues.entrySet()) {
+			if (scopeKey.length() > 0) {
+				scopeKey.append('|');
+			}
+			
+			scopeKey.append(entry.getKey()).append('=').append(entry.getValue() == null ? "" : entry.getValue());
+		}
+		
+		if (scopeKey.length() > 1000) {
+			throw new IllegalStateException("적재 범위 키가 너무 깁니다.");
+		}
+		
+		return scopeKey.toString();
 	}
 	
 	/**

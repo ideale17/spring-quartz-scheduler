@@ -1,6 +1,8 @@
 
 package com.kji.scheduler.job;
 
+import java.util.List;
+
 import org.quartz.DisallowConcurrentExecution;
 import org.quartz.JobExecutionContext;
 import org.quartz.JobExecutionException;
@@ -8,6 +10,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.quartz.QuartzJobBean;
 
+import com.kji.scheduler.dto.AnalysisLoadScopeTargetDto;
+import com.kji.scheduler.service.AnalysisLoadScopeService;
 import com.kji.scheduler.service.AnalysisLoadWorkerService;
 import com.kji.scheduler.service.AutoTaskRegistrationWorkerService;
 
@@ -22,11 +26,14 @@ public class AnalysisLoadWorkerJob extends QuartzJobBean {
 	
 	private final AnalysisLoadWorkerService analysisLoadWorkerService;
 	private final AutoTaskRegistrationWorkerService autoTaskRegistrationWorkerService;
+	private final AnalysisLoadScopeService analysisLoadScopeService;
 	
 	public AnalysisLoadWorkerJob(AnalysisLoadWorkerService analysisLoadWorkerService,
-			AutoTaskRegistrationWorkerService autoTaskRegistrationWorkerService) {
+			AutoTaskRegistrationWorkerService autoTaskRegistrationWorkerService,
+			AnalysisLoadScopeService analysisLoadScopeService) {
 		this.analysisLoadWorkerService = analysisLoadWorkerService;
 		this.autoTaskRegistrationWorkerService = autoTaskRegistrationWorkerService;
+		this.analysisLoadScopeService = analysisLoadScopeService;
 	}
 	
 	/**
@@ -58,6 +65,43 @@ public class AnalysisLoadWorkerJob extends QuartzJobBean {
 			throw new JobExecutionException("데이터 적재 Worker 실행 중 오류가 발생했습니다.", e);
 		}
 		
+		// 5. 범위 교체 모델에서 같은 범위를 다시 적재한 경우 이전 적재분을 정리한다.
+		cleanupReplacedScopes(context);
+		
+	}
+	
+	/**
+	 * 범위 교체 대상마다 별도 트랜잭션으로 이전 적재분을 정리한다.
+	 * 한 범위의 정리 실패는 기록만 하고 다음 범위를 계속 처리한다.
+	 *
+	 * @param context Quartz 실행 컨텍스트
+	 */
+	private void cleanupReplacedScopes(JobExecutionContext context) {
+		
+		List<AnalysisLoadScopeTargetDto> targets;
+		
+		try {
+			targets = analysisLoadScopeService.findCleanupTargets(BATCH_SIZE);
+		} catch (Exception e) {
+			log.error("범위 정리 대상 조회 실패. fireInstanceId: {}", context.getFireInstanceId(), e);
+			return;
+		}
+		
+		int replacedCount = 0;
+		
+		for (AnalysisLoadScopeTargetDto target : targets) {
+			try {
+				replacedCount += analysisLoadScopeService.cleanupScope(target.getAnalysisModelId(), target.getScopeKey());
+			} catch (Exception e) {
+				log.error("범위 정리 실패. analysisModelId: {}, scopeKey: {}",
+						target.getAnalysisModelId(), target.getScopeKey(), e);
+			}
+		}
+		
+		if (!targets.isEmpty()) {
+			log.info("범위 정리 완료. fireInstanceId: {}, 대상 범위: {}, 교체 적재 단위: {}",
+					context.getFireInstanceId(), targets.size(), replacedCount);
+		}
 	}
 	
 }

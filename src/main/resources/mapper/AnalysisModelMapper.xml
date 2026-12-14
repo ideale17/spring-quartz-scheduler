@@ -14,6 +14,7 @@
 			   M.TARGET_TABLE,
 			   M.ENABLED,
 			   M.CURRENT_VERSION,
+			   M.LOAD_STRATEGY,
 			   M.CREATED_AT,
 			   M.UPDATED_AT,
 			   R.TRANSFORM_RULE_ID,
@@ -105,10 +106,19 @@
 			   TARGET_TABLE,
 			   ENABLED,
 			   CURRENT_VERSION,
+			   LOAD_STRATEGY,
 			   CREATED_AT,
 			   UPDATED_AT
 		  FROM SCHED_ANALYSIS_MODEL
 		 WHERE ANALYSIS_MODEL_ID = #{analysisModelId}
+	</select>
+	
+	<!-- 데이터 적재 모델의 적재 범위 파라미터 이름 조회 -->
+	<select id="findAnalysisModelScopeParams" resultType="string">
+		SELECT PARAM_NAME
+		  FROM SCHED_ANALYSIS_MODEL_SCOPE_PARAM
+		 WHERE ANALYSIS_MODEL_ID = #{analysisModelId}
+		 ORDER BY SORT_ORDER, SCOPE_PARAM_ID
 	</select>
 	
 	<!-- 데이터 적재 모델 현재 버전 조회 -->
@@ -185,6 +195,7 @@
 			TARGET_TABLE,
 			ENABLED,
 			CURRENT_VERSION,
+			LOAD_STRATEGY,
 			CREATED_AT,
 			UPDATED_AT
 		)
@@ -195,6 +206,7 @@
 			#{targetTable},
 			#{enabled},
 			#{currentVersion},
+			#{loadStrategy},
 			CURRENT_TIMESTAMP,
 			CURRENT_TIMESTAMP
 		)
@@ -248,10 +260,31 @@
 		   SET MODEL_NAME = #{modelName},
 			   DESCRIPTION = #{description, jdbcType=VARCHAR},
 			   ENABLED = #{enabled},
+			   LOAD_STRATEGY = #{loadStrategy},
 			   UPDATED_AT = CURRENT_TIMESTAMP
 		 WHERE ANALYSIS_MODEL_ID = #{analysisModelId}
 		   AND CURRENT_VERSION = #{currentVersion}
 	</update>
+	
+	<!-- 데이터 적재 모델의 적재 범위 파라미터 전체 삭제 -->
+	<delete id="deleteAnalysisModelScopeParams">
+		DELETE FROM SCHED_ANALYSIS_MODEL_SCOPE_PARAM
+		 WHERE ANALYSIS_MODEL_ID = #{analysisModelId}
+	</delete>
+	
+	<!-- 데이터 적재 모델의 적재 범위 파라미터 저장 -->
+	<insert id="insertAnalysisModelScopeParam">
+		INSERT INTO SCHED_ANALYSIS_MODEL_SCOPE_PARAM (
+			ANALYSIS_MODEL_ID,
+			PARAM_NAME,
+			SORT_ORDER
+		)
+		VALUES (
+			#{analysisModelId},
+			#{paramName},
+			#{sortOrder}
+		)
+	</insert>
 	
 	<!-- 데이터 적재 모델의 현재 버전 변경 -->
 	<update id="updateAnalysisModelCurrentVersion">

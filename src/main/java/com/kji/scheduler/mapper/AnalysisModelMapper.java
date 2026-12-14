@@ -54,6 +54,8 @@ public interface AnalysisModelMapper {
 	 */
 	AnalysisModelDto findAnalysisModel(@Param("analysisModelId") Long analysisModelId);
 	
+	List<String> findAnalysisModelScopeParams(@Param("analysisModelId") Long analysisModelId);
+	
 	/**
 	 * 분석 모델의 현재 버전 정보를 조회한다.
 	 *
@@ -113,6 +115,13 @@ public interface AnalysisModelMapper {
 	 * @return 수정된 행 수
 	 */
 	int updateAnalysisModel(AnalysisModelDto model);
+	
+	int deleteAnalysisModelScopeParams(@Param("analysisModelId") Long analysisModelId);
+	
+	int insertAnalysisModelScopeParam(
+			@Param("analysisModelId") Long analysisModelId,
+			@Param("paramName") String paramName,
+			@Param("sortOrder") int sortOrder);
 	
 	/**
 	 * 분석 모델의 현재 버전을 변경한다.

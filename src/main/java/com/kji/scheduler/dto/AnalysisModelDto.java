@@ -2,6 +2,8 @@
 package com.kji.scheduler.dto;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 import lombok.Data;
 
@@ -18,6 +20,8 @@ public class AnalysisModelDto {
 	private String targetTable;
 	private String enabled;
 	private Integer currentVersion;
+	private String loadStrategy;
+	private List<String> scopeParams = new ArrayList<>();
 	private Long transformRuleId;
 	private Integer transformRuleVersionNo;
 	private LocalDateTime createdAt;

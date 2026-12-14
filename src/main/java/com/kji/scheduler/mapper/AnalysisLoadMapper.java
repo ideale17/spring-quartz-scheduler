@@ -1,6 +1,7 @@
 package com.kji.scheduler.mapper;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 
 import org.apache.ibatis.annotations.Mapper;
@@ -10,7 +11,10 @@ import com.kji.scheduler.dto.AnalysisLoadColumnValueDto;
 import com.kji.scheduler.dto.AnalysisLoadHistoryDto;
 import com.kji.scheduler.dto.AnalysisLoadHistorySearchDto;
 import com.kji.scheduler.dto.AnalysisLoadListDto;
+import com.kji.scheduler.dto.AnalysisLoadRequestParamDto;
 import com.kji.scheduler.dto.AnalysisLoadResultSearchDto;
+import com.kji.scheduler.dto.AnalysisLoadScopeSourceDto;
+import com.kji.scheduler.dto.AnalysisLoadScopeTargetDto;
 import com.kji.scheduler.dto.AnalysisLoadSearchDto;
 import com.kji.scheduler.dto.AnalysisLoadSourceDto;
 
@@ -151,6 +155,64 @@ public interface AnalysisLoadMapper {
 	int markLoadFailed(
 			@Param("analysisLoadSourceId") Long analysisLoadSourceId,
 			@Param("errorMessage") String errorMessage);
+	
+	/**
+	 * 원본 데이터를 받은 API 요청의 파라미터를 조회한다.
+	 */
+	List<AnalysisLoadRequestParamDto> findRequestParams(@Param("requestId") Long requestId);
+	
+	/**
+	 * 이어서 실행(RESUME)으로 연결된 실행 묶음의 첫 실행 ID를 조회한다.
+	 */
+	String findExecutionChainRootId(@Param("executionId") String executionId);
+	
+	/**
+	 * 적재 중인 적재 단위에 범위 키와 실행 묶음 ID를 기록한다.
+	 */
+	int updateLoadScope(
+			@Param("analysisLoadSourceId") Long analysisLoadSourceId,
+			@Param("scopeKey") String scopeKey,
+			@Param("scopeChainId") String scopeChainId);
+	
+	/**
+	 * 이전 적재분 정리가 필요한 모델과 범위 키를 조회한다.
+	 */
+	List<AnalysisLoadScopeTargetDto> findScopeCleanupTargets(@Param("limit") int limit);
+	
+	/**
+	 * 정리할 범위의 적재 단위를 잠근다.
+	 */
+	List<Long> lockScopeLoadSources(
+			@Param("analysisModelId") Long analysisModelId,
+			@Param("scopeKey") String scopeKey);
+	
+	/**
+	 * 범위의 교체 전 적재 단위와 실행 묶음 정보를 조회한다.
+	 */
+	List<AnalysisLoadScopeSourceDto> findScopeLoadSources(
+			@Param("analysisModelId") Long analysisModelId,
+			@Param("scopeKey") String scopeKey);
+	
+	/**
+	 * 실행 묶음이 범위를 끝까지 받았고 받은 원본을 모두 적재했는지 확인한다.
+	 */
+	boolean isScopeChainComplete(
+			@Param("analysisModelId") Long analysisModelId,
+			@Param("scopeChainId") String scopeChainId,
+			@Param("combinationNos") Collection<Integer> combinationNos,
+			@Param("maxCombinationNo") int maxCombinationNo);
+	
+	/**
+	 * 적재 단위로 적재된 업무 테이블 행을 삭제한다.
+	 */
+	int deleteRealEstateSaleTradeByLoadSource(@Param("analysisLoadSourceId") Long analysisLoadSourceId);
+	
+	/**
+	 * 적재 단위를 교체됨으로 표시한다.
+	 */
+	int markLoadReplaced(
+			@Param("analysisLoadSourceId") Long analysisLoadSourceId,
+			@Param("replacedByLoadSourceId") Long replacedByLoadSourceId);
 	
 	/**
 	 * 검색 조건과 페이징 정보로 적재 실행 이력을 조회한다.
