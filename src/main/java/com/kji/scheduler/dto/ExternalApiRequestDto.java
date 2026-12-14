@@ -16,4 +16,7 @@ public class ExternalApiRequestDto {
 	private ExternalApiPagingDto paging;
 	private List<TransformAutoConfigDto> autoConfigs = new ArrayList<>();
 	
+	// 복사 등록 시 원본 External API 식별자. 비밀값을 비워 두면 원본 값을 사용한다.
+	private Long copySourceExternalApiId;
+	
 }

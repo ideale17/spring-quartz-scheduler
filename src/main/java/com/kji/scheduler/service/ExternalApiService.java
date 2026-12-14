@@ -233,7 +233,12 @@ public class ExternalApiService {
 		// 5. 재시도 설정을 검증하고 기본값을 설정한다.
 		validateRetryPolicy(externalApi);
 		
-		// 6. 인증 설정을 검증하고 기본값을 설정한다.
+		// 6. 복사 등록이면 비워 둔 인증 비밀값을 원본 값으로 채운다.
+		if (request.getCopySourceExternalApiId() != null) {
+			applyCopySourceSecret(externalApi, request.getCopySourceExternalApiId());
+		}
+		
+		// 6-1. 인증 설정을 검증하고 기본값을 설정한다.
 		validateAuth(externalApi);
 		
 		// 7. 파라미터별 반복 설정과 전체 조합 수를 검증한다.
@@ -305,6 +310,41 @@ public class ExternalApiService {
 		
 		// 14. 생성된 External API 식별자를 반환한다.
 		return externalApiId;
+	}
+	
+	/**
+	 * 복사 등록 시 인증 방식이 원본과 같고 비밀값을 입력하지 않은 경우 원본 비밀값을 사용한다.
+	 * 화면 조회 API는 비밀값을 내려주지 않으므로 서버에서 원본 값을 채운다.
+	 *
+	 * @param externalApi 등록할 External API 정보
+	 * @param sourceExternalApiId 복사 원본 External API 식별자
+	 */
+	private void applyCopySourceSecret(ExternalApiDto externalApi, Long sourceExternalApiId) {
+		
+		// 1. 복사 원본을 조회하고 비밀값을 복호화한다.
+		ExternalApiDto source = getExternalApi(sourceExternalApiId);
+		
+		// 2. 인증 방식이 다르면 원본 비밀값을 사용하지 않는다.
+		if (source.getAuthType() == null || !source.getAuthType().equals(externalApi.getAuthType())) {
+			return;
+		}
+		
+		// 3. 비워 둔 비밀값만 원본 값으로 채운다.
+		switch (externalApi.getAuthType()) {
+			case "API_KEY", "BEARER" -> {
+				if (externalApi.getAuthValue() == null || externalApi.getAuthValue().isBlank()) {
+					externalApi.setAuthValue(source.getAuthValue());
+				}
+			}
+			case "BASIC" -> {
+				if (externalApi.getAuthPassword() == null || externalApi.getAuthPassword().isBlank()) {
+					externalApi.setAuthPassword(source.getAuthPassword());
+				}
+			}
+			default -> {
+				// 인증 없음은 채울 비밀값이 없다.
+			}
+		}
 	}
 	
 	/**
