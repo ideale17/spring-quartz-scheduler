@@ -28,6 +28,7 @@ class ExternalApiServiceCombinationTest {
 	private final ExternalApiMapper mapper = mock(ExternalApiMapper.class);
 	private final ExternalApiService service = new ExternalApiService(
 			mapper, mock(TransformAutoConfigMapper.class), mock(DynamicJobService.class),
+			mock(TransformAutoConfigService.class),
 			mock(AesGcmEncryptionService.class), 3000);
 
 	@Test
