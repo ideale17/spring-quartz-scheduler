@@ -84,15 +84,17 @@ public class AnalysisLoadScopeService {
 			chain.sourceIds.add(source.getAnalysisLoadSourceId());
 		}
 		
-		// 3. 완료된(성공한 실행이 있고 받은 원본을 모두 적재한) 실행 묶음 중 가장 최근 묶음을 찾는다.
+		// 3. 완료된 실행 묶음 중 가장 최근 묶음을 찾는다.
 		ChainInfo latestComplete = null;
 		
 		for (ChainInfo chain : chains.values()) {
 			AnalysisLoadChainStatusDto status = mapper.findChainLoadStatus(analysisModelId, chain.chainId);
 			
-			if (status != null
-					&& status.isComplete()
-					&& (latestComplete == null || CHAIN_ORDER.compare(chain, latestComplete) > 0)) {
+			// 완료: 묶음에 성공한 실행이 있고, 받은 원본을 모두 이 모델로 적재했다.
+			boolean complete = status.getSuccessExecutionCount() > 0
+					&& status.getReceivedCount() == status.getLoadedCount();
+			
+			if (complete && (latestComplete == null || CHAIN_ORDER.compare(chain, latestComplete) > 0)) {
 				latestComplete = chain;
 			}
 		}

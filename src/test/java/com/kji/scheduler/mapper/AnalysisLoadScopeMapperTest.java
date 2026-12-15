@@ -147,13 +147,10 @@ class AnalysisLoadScopeMapperTest {
 	void countsChainExecutionsAndLoadedRawData() {
 		// 실패 후 이어서 실행이 성공했고 받은 원본 2개가 모두 적재되었다.
 		assertThat(status(5L, "b1")).isEqualTo("1/2/2");
-		assertThat(mapper.findChainLoadStatus(5L, "b1").isComplete()).isTrue();
 		// 처음부터 재실행했지만 실패한 채 끝났다.
 		assertThat(status(5L, "c1")).isEqualTo("0/1/1");
-		assertThat(mapper.findChainLoadStatus(5L, "c1").isComplete()).isFalse();
 		// 실행은 성공했지만 받은 원본 하나의 적재가 실패했다.
 		assertThat(status(5L, "e1")).isEqualTo("1/2/1");
-		assertThat(mapper.findChainLoadStatus(5L, "e1").isComplete()).isFalse();
 		// 다른 모델로는 원본 4가 적재되지 않았다.
 		assertThat(status(6L, "b1")).isEqualTo("1/2/1");
 	}
