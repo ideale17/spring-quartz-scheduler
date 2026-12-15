@@ -2,7 +2,6 @@ package com.kji.scheduler.service;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -77,88 +76,33 @@ public class AnalysisLoadScopeService {
 		mapper.lockScopeLoadSources(analysisModelId, scopeHash);
 		
 		// 2. 같은 범위의 적재 단위를 실행 묶음별로 나눈다.
-		Collection<ChainInfo> chains = groupByChain(mapper.findScopeLoadSources(analysisModelId, scopeHash));
-		
-		// 3. 완료된 실행 묶음 중 가장 최근 묶음을 찾는다. 없으면 아무것도 지우지 않는다.
-		ChainInfo latestComplete = findLatestCompleteChain(analysisModelId, chains);
-		
-		if (latestComplete == null) {
-			return 0;
-		}
-		
-		// 4. 가장 최근 완료 묶음보다 먼저 시작한 묶음의 적재를 교체한다.
-		List<ChainInfo> olderChains = new ArrayList<>();
-		
-		for (ChainInfo chain : chains) {
-			if (CHAIN_ORDER.compare(chain, latestComplete) < 0) {
-				olderChains.add(chain);
-			}
-		}
-		
-		return replaceOlderChains(analysisModelId, olderChains, latestComplete.sourceIds.get(0));
-	}
-	
-	/**
-	 * 적재 단위 목록을 실행 묶음별로 모은다.
-	 *
-	 * @param sources 같은 범위의 적재 단위 목록
-	 * @return 실행 묶음 목록
-	 */
-	private Collection<ChainInfo> groupByChain(List<AnalysisLoadScopeSourceDto> sources) {
-		
 		Map<String, ChainInfo> chains = new LinkedHashMap<>();
 		
-		for (AnalysisLoadScopeSourceDto source : sources) {
+		for (AnalysisLoadScopeSourceDto source : mapper.findScopeLoadSources(analysisModelId, scopeHash)) {
 			// 실행 묶음이 처음 나오면 새로 만들어 넣고, 이미 있으면 기존 묶음을 꺼낸다.
 			ChainInfo chain = chains.computeIfAbsent(source.getScopeChainId(), id -> new ChainInfo(id, source.getChainStartedAt()));
 			chain.sourceIds.add(source.getAnalysisLoadSourceId());
 		}
 		
-		return chains.values();
-	}
-	
-	/**
-	 * 완료된 실행 묶음 중 가장 최근에 시작한 묶음을 찾는다.
-	 * 완료: 묶음에 성공한 실행이 있고, 묶음이 받은 원본을 모두 이 모델로 적재했다.
-	 *
-	 * @param analysisModelId 모델 식별자
-	 * @param chains 실행 묶음 목록
-	 * @return 가장 최근 완료 묶음. 없으면 null
-	 */
-	private ChainInfo findLatestCompleteChain(Long analysisModelId, Collection<ChainInfo> chains) {
-		
+		// 3. 완료된(성공한 실행이 있고 받은 원본을 모두 적재한) 실행 묶음 중 가장 최근 묶음을 찾는다.
 		ChainInfo latestComplete = null;
 		
-		for (ChainInfo chain : chains) {
+		for (ChainInfo chain : chains.values()) {
 			AnalysisLoadChainStatusDto status = mapper.findChainLoadStatus(analysisModelId, chain.chainId);
 			
-			if (status == null || !status.isComplete()) {
-				continue;
-			}
-			
-			if (latestComplete == null || CHAIN_ORDER.compare(chain, latestComplete) > 0) {
+			if (status != null
+					&& status.isComplete()
+					&& (latestComplete == null || CHAIN_ORDER.compare(chain, latestComplete) > 0)) {
 				latestComplete = chain;
 			}
 		}
 		
-		return latestComplete;
-	}
-	
-	/**
-	 * 이전 실행 묶음의 업무 테이블 행을 삭제하고 적재 단위를 교체됨으로 표시한다.
-	 *
-	 * @param analysisModelId 모델 식별자
-	 * @param olderChains 교체할 실행 묶음 목록
-	 * @param replacedBy 대신 남는 적재 단위 식별자
-	 * @return 교체 처리한 적재 단위 수
-	 */
-	private int replaceOlderChains(Long analysisModelId, List<ChainInfo> olderChains, Long replacedBy) {
-		
-		if (olderChains.isEmpty()) {
+		// 완료된 묶음이 없으면 아무것도 지우지 않는다.
+		if (latestComplete == null) {
 			return 0;
 		}
 		
-		// 1. 모델의 적재 대상 테이블을 확인한다. 적재와 같은 허용 규칙을 통과한 테이블에서만 삭제한다.
+		// 4. 모델의 적재 대상 테이블을 확인한다. 적재와 같은 허용 규칙을 통과한 테이블에서만 삭제한다.
 		AnalysisModelDto model = modelMapper.findAnalysisModel(analysisModelId);
 		
 		if (model == null) {
@@ -169,10 +113,15 @@ public class AnalysisLoadScopeService {
 		
 		String target = AnalysisTargetTablePolicy.qualifiedName(model.getTargetSchema(), model.getTargetTable());
 		
-		// 2. 업무 테이블 행을 삭제하고 적재 단위를 교체됨으로 표시한다.
+		// 5. 가장 최근 완료 묶음보다 먼저 시작한 묶음의 업무 테이블 행을 삭제하고 교체됨으로 표시한다.
+		Long replacedBy = latestComplete.sourceIds.get(0);
 		int replacedCount = 0;
 		
-		for (ChainInfo chain : olderChains) {
+		for (ChainInfo chain : chains.values()) {
+			if (CHAIN_ORDER.compare(chain, latestComplete) >= 0) {
+				continue;
+			}
+			
 			for (Long sourceId : chain.sourceIds) {
 				mapper.deleteLoadRowsByLoadSource(target, sourceId);
 				
