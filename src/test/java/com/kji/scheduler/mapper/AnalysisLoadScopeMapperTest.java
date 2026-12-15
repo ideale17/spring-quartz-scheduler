@@ -144,15 +144,31 @@ class AnalysisLoadScopeMapperTest {
 	}
 
 	@Test
-	void decidesWhetherChainFinishedScope() {
-		// 실패 후 이어서 실행이 성공했고 받은 원본이 모두 적재되었다.
-		assertThat(mapper.isScopeChainComplete(5L, "b1", List.of(1), 1)).isTrue();
-		// 실패한 채 끝났고 뒤 조합도 시작하지 않았다.
-		assertThat(mapper.isScopeChainComplete(5L, "c1", List.of(1), 1)).isFalse();
+	void countsChainExecutionsAndLoadedRawData() {
+		// 실패 후 이어서 실행이 성공했고 받은 원본 2개가 모두 적재되었다.
+		assertThat(status(5L, "b1")).isEqualTo("1/2/2");
+		assertThat(mapper.findChainLoadStatus(5L, "b1").isComplete()).isTrue();
+		// 처음부터 재실행했지만 실패한 채 끝났다.
+		assertThat(status(5L, "c1")).isEqualTo("0/1/1");
+		assertThat(mapper.findChainLoadStatus(5L, "c1").isComplete()).isFalse();
 		// 실행은 성공했지만 받은 원본 하나의 적재가 실패했다.
-		assertThat(mapper.isScopeChainComplete(5L, "e1", List.of(1), 1)).isFalse();
+		assertThat(status(5L, "e1")).isEqualTo("1/2/1");
+		assertThat(mapper.findChainLoadStatus(5L, "e1").isComplete()).isFalse();
 		// 다른 모델로는 원본 4가 적재되지 않았다.
-		assertThat(mapper.isScopeChainComplete(6L, "b1", List.of(1), 1)).isFalse();
+		assertThat(status(6L, "b1")).isEqualTo("1/2/1");
+	}
+
+	@Test
+	void findsPreviousLoadsOfSameRawDataInSameModelOnly() throws Exception {
+		try (Statement statement = session.getConnection().createStatement()) {
+			statement.execute("""
+					INSERT INTO SCHED_ANALYSIS_LOAD_SOURCE VALUES
+					    (11, 52, 1, 'RUNNING', NULL, NULL, NULL, NULL, NULL, '2026-12-15 10:00:00')
+					""");
+		}
+
+		// 모델 5의 다른 버전으로 먼저 적재한 1만 찾는다. 모델 6의 적재 9와 자기 자신 11은 제외한다.
+		assertThat(mapper.findPreviousLoadsOfRawData(5L, 1L, 11L)).containsExactly(1L);
 	}
 
 	@Test
@@ -183,13 +199,18 @@ class AnalysisLoadScopeMapperTest {
 		// 다시 실행해도 결과가 같다.
 		assertThat(service.cleanupScope(5L, SCOPE)).isZero();
 
-		// 새 묶음의 적재가 끝나지 않은 범위는 그대로 둔다.
+		// 새 묶음(e1)의 적재가 끝나지 않았고, 이전 묶음(d1)이 가장 최근 완료 묶음이라 그대로 둔다.
 		assertThat(service.cleanupScope(5L, SCOPE_INCOMPLETE)).isZero();
 
 		// APPEND 모델의 적재는 대상이 아니다.
 		assertThat(service.findCleanupTargets(10))
 				.extracting(AnalysisLoadScopeTargetDto::getAnalysisModelId)
 				.containsOnly(5L);
+	}
+
+	private String status(Long analysisModelId, String chainId) {
+		var status = mapper.findChainLoadStatus(analysisModelId, chainId);
+		return status.getSuccessExecutionCount() + "/" + status.getReceivedCount() + "/" + status.getLoadedCount();
 	}
 
 	private List<String> replacedBy() throws Exception {

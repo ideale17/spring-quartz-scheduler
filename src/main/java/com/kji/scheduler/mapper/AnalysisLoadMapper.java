@@ -1,12 +1,12 @@
 package com.kji.scheduler.mapper;
 
 import java.time.LocalDateTime;
-import java.util.Collection;
 import java.util.List;
 
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import com.kji.scheduler.dto.AnalysisLoadChainStatusDto;
 import com.kji.scheduler.dto.AnalysisLoadColumnValueDto;
 import com.kji.scheduler.dto.AnalysisLoadHistoryDto;
 import com.kji.scheduler.dto.AnalysisLoadHistorySearchDto;
@@ -197,13 +197,19 @@ public interface AnalysisLoadMapper {
 			@Param("scopeHash") String scopeHash);
 	
 	/**
-	 * 실행 묶음이 범위를 끝까지 받았고 받은 원본을 모두 적재했는지 확인한다.
+	 * 실행 묶음의 성공 실행 수, 받은 원본 수, 이 모델로 적재한 원본 수를 조회한다.
 	 */
-	boolean isScopeChainComplete(
+	AnalysisLoadChainStatusDto findChainLoadStatus(
 			@Param("analysisModelId") Long analysisModelId,
-			@Param("scopeChainId") String scopeChainId,
-			@Param("combinationNos") Collection<Integer> combinationNos,
-			@Param("maxCombinationNo") int maxCombinationNo);
+			@Param("scopeChainId") String scopeChainId);
+	
+	/**
+	 * 같은 원본을 이 모델로 먼저 적재한 적재 단위를 잠그고 조회한다.
+	 */
+	List<Long> findPreviousLoadsOfRawData(
+			@Param("analysisModelId") Long analysisModelId,
+			@Param("rawDataId") Long rawDataId,
+			@Param("analysisLoadSourceId") Long analysisLoadSourceId);
 	
 	/**
 	 * 적재 단위로 적재된 업무 테이블 행을 삭제한다.

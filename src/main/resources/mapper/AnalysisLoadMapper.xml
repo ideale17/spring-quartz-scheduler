@@ -284,6 +284,7 @@
                M.TARGET_TABLE,
                CAST(R.RESULT_DATA AS TEXT) AS RESULT_DATA,
                M.LOAD_STRATEGY,
+               L.RAW_DATA_ID,
                D.EXECUTION_ID,
                D.REQUEST_ID
           FROM SCHED_ANALYSIS_LOAD_SOURCE L
@@ -393,7 +394,7 @@
            AND STATUS = 'RUNNING'
     </update>
     
-    <!-- 범위 교체 모델에서 같은 범위에 실행 묶음이 둘 이상이거나 같은 원본이 여러 번 적재된 범위 조회 -->
+    <!-- 범위 교체 모델에서 같은 범위를 서로 다른 실행 묶음이 적재한 범위 조회 -->
     <select id="findScopeCleanupTargets" resultType="com.kji.scheduler.dto.AnalysisLoadScopeTargetDto">
         SELECT V.ANALYSIS_MODEL_ID,
                L.SCOPE_HASH,
@@ -410,7 +411,6 @@
          GROUP BY V.ANALYSIS_MODEL_ID,
                   L.SCOPE_HASH
         HAVING COUNT(DISTINCT L.SCOPE_CHAIN_ID) <![CDATA[ > ]]> 1
-            OR COUNT(*) <![CDATA[ > ]]> COUNT(DISTINCT L.RAW_DATA_ID)
          ORDER BY MAX(L.UPDATED_AT) DESC,
                   MIN(L.ANALYSIS_LOAD_SOURCE_ID)
          FETCH FIRST #{limit} ROWS ONLY
@@ -431,36 +431,34 @@
            FOR UPDATE
     </select>
     
-    <!-- 같은 범위의 교체 전 적재 단위와 실행 묶음 시작 일시, 요청 조합 번호 조회 -->
+    <!-- 같은 범위에서 성공했고 아직 교체되지 않은 적재 단위와 실행 묶음 시작 일시 조회 -->
     <select id="findScopeLoadSources" resultType="com.kji.scheduler.dto.AnalysisLoadScopeSourceDto">
         SELECT L.ANALYSIS_LOAD_SOURCE_ID,
-               L.RAW_DATA_ID,
-               L.STATUS,
                L.SCOPE_CHAIN_ID,
-               E.STARTED_AT AS CHAIN_STARTED_AT,
-               COALESCE(Q.COMBINATION_NO, 0) AS COMBINATION_NO
+               E.STARTED_AT AS CHAIN_STARTED_AT
           FROM SCHED_ANALYSIS_LOAD_SOURCE L
          INNER JOIN SCHED_ANALYSIS_MODEL_VERSION V
             ON L.ANALYSIS_MODEL_VERSION_ID = V.ANALYSIS_MODEL_VERSION_ID
-         INNER JOIN SCHED_COLLECT_RAW_DATA D
-            ON L.RAW_DATA_ID = D.RAW_DATA_ID
-          LEFT JOIN SCHED_EXTERNAL_API_REQUEST Q
-            ON D.REQUEST_ID = Q.REQUEST_ID
           LEFT JOIN SCHED_EXTERNAL_API_EXEC_LOG E
             ON L.SCOPE_CHAIN_ID = E.EXECUTION_ID
          WHERE V.ANALYSIS_MODEL_ID = #{analysisModelId}
            AND L.SCOPE_HASH = #{scopeHash}
+           AND L.SCOPE_CHAIN_ID IS NOT NULL
+           AND L.STATUS = 'SUCCESS'
            AND L.REPLACED_AT IS NULL
          ORDER BY L.ANALYSIS_LOAD_SOURCE_ID
     </select>
     
     <!--
-        실행 묶음이 범위를 끝까지 받고 모두 적재했는지 확인
-        1) 묶음의 실행 중 하나가 성공했거나, 묶음에서 이 범위보다 뒤의 조합 요청이 시작되었고
-        2) 묶음에서 이 범위 조합으로 받은 원본이 모두 이 모델로 성공 적재되었으면 완료
+        실행 묶음의 수집, 적재 현황 조회
+        - SUCCESS_EXECUTION_COUNT: 묶음(최초 실행 + 이어서 실행)에서 성공한 실행 수
+        - RECEIVED_COUNT: 묶음이 받은 원본 수
+        - LOADED_COUNT: 그중 이 모델로 적재에 성공한 원본 수
+        성공한 실행이 있고 RECEIVED_COUNT = LOADED_COUNT 이면 범위를 끝까지 받고 모두 적재한 묶음이다.
     -->
-    <select id="isScopeChainComplete" resultType="boolean">
+    <select id="findChainLoadStatus" resultType="com.kji.scheduler.dto.AnalysisLoadChainStatusDto">
         WITH RECURSIVE CHAIN (EXECUTION_ID, DEPTH) AS (
+            -- 최초 실행에서 시작해 이어서 실행(RESUME)을 따라 내려간다.
             SELECT E.EXECUTION_ID,
                    0
               FROM SCHED_EXTERNAL_API_EXEC_LOG E
@@ -473,48 +471,51 @@
                 ON E.SOURCE_EXECUTION_ID = C.EXECUTION_ID
              WHERE E.REPROCESS_MODE = 'RESUME'
                AND C.DEPTH <![CDATA[ < ]]> 100
+        ),
+        EXECUTION_STATUS (SUCCESS_EXECUTION_COUNT) AS (
+            SELECT COUNT(*) AS SUCCESS_EXECUTION_COUNT
+              FROM SCHED_EXTERNAL_API_EXEC_LOG E
+             INNER JOIN CHAIN C
+                ON E.EXECUTION_ID = C.EXECUTION_ID
+             WHERE E.STATUS = 'SUCCESS'
+        ),
+        LOADED_RAW_DATA (RAW_DATA_ID) AS (
+            SELECT DISTINCT L.RAW_DATA_ID
+              FROM SCHED_ANALYSIS_LOAD_SOURCE L
+             INNER JOIN SCHED_ANALYSIS_MODEL_VERSION V
+                ON L.ANALYSIS_MODEL_VERSION_ID = V.ANALYSIS_MODEL_VERSION_ID
+             WHERE V.ANALYSIS_MODEL_ID = #{analysisModelId}
+               AND L.STATUS = 'SUCCESS'
+        ),
+        RAW_DATA_STATUS (RECEIVED_COUNT, LOADED_COUNT) AS (
+            SELECT COUNT(D.RAW_DATA_ID) AS RECEIVED_COUNT,
+                   COUNT(R.RAW_DATA_ID) AS LOADED_COUNT
+              FROM SCHED_COLLECT_RAW_DATA D
+             INNER JOIN CHAIN C
+                ON D.EXECUTION_ID = C.EXECUTION_ID
+              LEFT JOIN LOADED_RAW_DATA R
+                ON D.RAW_DATA_ID = R.RAW_DATA_ID
         )
-        SELECT CASE
-                   WHEN (
-                           EXISTS (
-                               SELECT 1
-                                 FROM SCHED_EXTERNAL_API_EXEC_LOG E
-                                INNER JOIN CHAIN C
-                                   ON E.EXECUTION_ID = C.EXECUTION_ID
-                                WHERE E.STATUS = 'SUCCESS'
-                           )
-                           OR EXISTS (
-                               SELECT 1
-                                 FROM SCHED_EXTERNAL_API_REQUEST Q
-                                INNER JOIN CHAIN C
-                                   ON Q.EXECUTION_ID = C.EXECUTION_ID
-                                WHERE COALESCE(Q.COMBINATION_NO, 0) <![CDATA[ > ]]> #{maxCombinationNo}
-                           )
-                        )
-                    AND NOT EXISTS (
-                           SELECT 1
-                             FROM SCHED_COLLECT_RAW_DATA D
-                            INNER JOIN CHAIN C
-                               ON D.EXECUTION_ID = C.EXECUTION_ID
-                            INNER JOIN SCHED_EXTERNAL_API_REQUEST Q
-                               ON D.REQUEST_ID = Q.REQUEST_ID
-                            WHERE COALESCE(Q.COMBINATION_NO, 0) IN
-                                  <foreach collection="combinationNos" item="combinationNo" open="(" separator="," close=")">
-                                      #{combinationNo}
-                                  </foreach>
-                              AND NOT EXISTS (
-                                  SELECT 1
-                                    FROM SCHED_ANALYSIS_LOAD_SOURCE L
-                                   INNER JOIN SCHED_ANALYSIS_MODEL_VERSION V
-                                      ON L.ANALYSIS_MODEL_VERSION_ID = V.ANALYSIS_MODEL_VERSION_ID
-                                   WHERE L.RAW_DATA_ID = D.RAW_DATA_ID
-                                     AND V.ANALYSIS_MODEL_ID = #{analysisModelId}
-                                     AND L.STATUS = 'SUCCESS'
-                              )
-                        )
-                   THEN TRUE
-                   ELSE FALSE
-               END
+        SELECT S.SUCCESS_EXECUTION_COUNT,
+               R.RECEIVED_COUNT,
+               R.LOADED_COUNT
+          FROM EXECUTION_STATUS S
+         CROSS JOIN RAW_DATA_STATUS R
+    </select>
+    
+    <!-- 같은 원본을 이 모델로 먼저 적재한 적재 단위 조회 (모델 버전을 바꿔 다시 적재한 경우) -->
+    <select id="findPreviousLoadsOfRawData" resultType="long">
+        SELECT L.ANALYSIS_LOAD_SOURCE_ID
+          FROM SCHED_ANALYSIS_LOAD_SOURCE L
+         INNER JOIN SCHED_ANALYSIS_MODEL_VERSION V
+            ON L.ANALYSIS_MODEL_VERSION_ID = V.ANALYSIS_MODEL_VERSION_ID
+         WHERE V.ANALYSIS_MODEL_ID = #{analysisModelId}
+           AND L.RAW_DATA_ID = #{rawDataId}
+           AND L.ANALYSIS_LOAD_SOURCE_ID <![CDATA[ <> ]]> #{analysisLoadSourceId}
+           AND L.STATUS = 'SUCCESS'
+           AND L.REPLACED_AT IS NULL
+         ORDER BY L.ANALYSIS_LOAD_SOURCE_ID
+           FOR UPDATE OF L
     </select>
     
     <!-- 교체된 적재 단위의 업무 테이블 행 삭제 (검증 후 따옴표로 감싼 대상 테이블) -->

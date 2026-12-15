@@ -176,9 +176,11 @@ public class AnalysisLoadExecutionService {
 			loadedCount++;
 		}
 		
-		// 11. 범위 교체 모델이면 이 적재의 범위 키와 실행 묶음을 기록한다.
+		// 11. 범위 교체 모델이면 이 적재의 범위 키와 실행 묶음을 기록하고,
+		//     같은 원본을 먼저 적재한 적재분(모델 버전을 바꿔 다시 적재한 경우)을 바로 교체한다.
 		if ("REPLACE_SCOPE".equals(source.getLoadStrategy())) {
 			recordLoadScope(source);
+			replacePreviousLoadsOfRawData(source, target);
 		}
 		
 		// 12. 전체 저장 성공 후 적재 건수와 상태를 변경한다.
@@ -220,6 +222,29 @@ public class AnalysisLoadExecutionService {
 		
 		if (loadMapper.updateLoadScope(source.getAnalysisLoadSourceId(), scopeKey, hashScopeKey(scopeKey), scopeChainId) != 1) {
 			throw new IllegalStateException("적재 범위 저장에 실패했습니다.");
+		}
+	}
+	
+	/**
+	 * 같은 원본을 이 모델로 먼저 적재한 적재분의 업무 테이블 행을 삭제하고 교체됨으로 표시한다.
+	 * 받은 데이터가 같은 원본을 다시 적재한 것이므로 완료 여부를 따지지 않고 이번 적재로 바로 교체한다.
+	 *
+	 * @param source 실행 중인 적재 작업
+	 * @param target 검증 후 따옴표로 감싼 대상 테이블 이름
+	 */
+	private void replacePreviousLoadsOfRawData(AnalysisLoadSourceDto source, String target) {
+		
+		List<Long> previousIds = loadMapper.findPreviousLoadsOfRawData(
+				source.getAnalysisModelId(),
+				source.getRawDataId(),
+				source.getAnalysisLoadSourceId());
+		
+		for (Long previousId : previousIds) {
+			loadMapper.deleteLoadRowsByLoadSource(target, previousId);
+			
+			if (loadMapper.markLoadReplaced(previousId, source.getAnalysisLoadSourceId()) != 1) {
+				throw new IllegalStateException("이전 적재 교체 표시에 실패했습니다. analysisLoadSourceId: " + previousId);
+			}
 		}
 	}
 	

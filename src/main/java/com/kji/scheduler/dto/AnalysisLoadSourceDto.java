@@ -17,6 +17,7 @@ public class AnalysisLoadSourceDto {
 	private String targetTable;
 	private String resultData;
 	private String loadStrategy;
+	private Long rawDataId;
 	private String executionId;
 	private Long requestId;
 	

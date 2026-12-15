@@ -163,5 +163,28 @@ SELECT ANALYSIS_MODEL_ID,
  GROUP BY ANALYSIS_MODEL_ID
  ORDER BY ANALYSIS_MODEL_ID;
 
+-- 같은 원본을 같은 모델로 두 번 이상 적재한 건수 확인(모델 버전을 바꿔 다시 적재한 경우)
+-- 이런 적재는 같은 실행 묶음이라 범위 정리 대상이 아니다. 새 적재부터는 적재할 때 바로 교체되므로,
+-- 건수가 0이 아니면 기존 적재분만 따로 확인해 정리한다.
+SELECT V.ANALYSIS_MODEL_ID,
+       COUNT(*) AS DUPLICATED_RAW_DATA_COUNT
+  FROM (
+        SELECT V.ANALYSIS_MODEL_ID,
+               L.RAW_DATA_ID
+          FROM SCHED_ANALYSIS_LOAD_SOURCE L
+         INNER JOIN SCHED_ANALYSIS_MODEL_VERSION V
+            ON L.ANALYSIS_MODEL_VERSION_ID = V.ANALYSIS_MODEL_VERSION_ID
+         INNER JOIN SCHED_ANALYSIS_MODEL M
+            ON V.ANALYSIS_MODEL_ID = M.ANALYSIS_MODEL_ID
+         WHERE M.LOAD_STRATEGY = 'REPLACE_SCOPE'
+           AND L.STATUS = 'SUCCESS'
+           AND L.REPLACED_AT IS NULL
+         GROUP BY V.ANALYSIS_MODEL_ID,
+                  L.RAW_DATA_ID
+        HAVING COUNT(*) > 1
+       ) V
+ GROUP BY V.ANALYSIS_MODEL_ID
+ ORDER BY V.ANALYSIS_MODEL_ID;
+
 -- 결과가 예상과 같으면 COMMIT, 아니면 ROLLBACK
 -- COMMIT;
