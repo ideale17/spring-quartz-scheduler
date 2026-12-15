@@ -28,14 +28,6 @@ import com.kji.scheduler.mapper.AnalysisModelMapper;
 @Service
 public class AnalysisLoadExecutionService {
 	
-	private static final String TARGET_TABLE = "public.real_estate_sale_trade";
-	
-	private static final Set<String> RESERVED_COLUMNS = Set.of(
-			"sale_trade_id",
-			"analysis_load_source_id",
-			"source_item_no",
-			"created_at");
-	
 	private static final Set<String> CONVERT_TYPES = Set.of(
 			"DIRECT",
 			"NUMBER_NORMALIZE",
@@ -52,16 +44,19 @@ public class AnalysisLoadExecutionService {
 	private final AnalysisModelMapper modelMapper;
 	private final AnalysisModelService modelService;
 	private final ObjectMapper objectMapper;
+	private final AnalysisTargetTablePolicy targetTablePolicy;
 	
 	public AnalysisLoadExecutionService(
 			AnalysisLoadMapper loadMapper,
 			AnalysisModelMapper modelMapper,
 			AnalysisModelService modelService,
-			ObjectMapper objectMapper) {
+			ObjectMapper objectMapper,
+			AnalysisTargetTablePolicy targetTablePolicy) {
 		this.loadMapper = loadMapper;
 		this.modelMapper = modelMapper;
 		this.modelService = modelService;
 		this.objectMapper = objectMapper;
+		this.targetTablePolicy = targetTablePolicy;
 	}
 	
 	/**
@@ -84,9 +79,9 @@ public class AnalysisLoadExecutionService {
 		String targetSchema = source.getTargetSchema();
 		String targetTable = source.getTargetTable();
 		
-		if (targetSchema == null || targetTable == null || !TARGET_TABLE.equals(targetSchema + "." + targetTable)) {
-			throw new IllegalArgumentException("허용되지 않은 적재 대상 테이블입니다.");
-		}
+		targetTablePolicy.validate(targetSchema, targetTable);
+		
+		String target = AnalysisTargetTablePolicy.qualifiedName(targetSchema, targetTable);
 		
 		// 3. 작업에 확정된 모델 버전과 필드 매핑을 조회한다.
 		AnalysisModelRequestDto modelDetail = modelService.getAnalysisModelVersionDetail(
@@ -168,7 +163,7 @@ public class AnalysisLoadExecutionService {
 			}
 			
 			// 10. 변환된 한 건을 업무 테이블에 저장한다.
-			if (loadMapper.insertRealEstateSaleTrade(analysisLoadSourceId, i, values) != 1) {
+			if (loadMapper.insertLoadRow(target, analysisLoadSourceId, i, values) != 1) {
 				throw new IllegalStateException("분석 데이터 저장에 실패했습니다. sourceItemNo: " + i);
 			}
 			
@@ -203,7 +198,7 @@ public class AnalysisLoadExecutionService {
 			
 			if (targetColumn == null
 					|| !targetColumn.matches("[a-z][a-z0-9_]*")
-					|| RESERVED_COLUMNS.contains(targetColumn)
+					|| AnalysisTargetTablePolicy.LOAD_MANAGED_COLUMNS.contains(targetColumn)
 					|| !columnMap.containsKey(targetColumn)
 					|| Boolean.TRUE.equals(columnMap.get(targetColumn).getSystemManaged())
 					|| !mappedColumns.add(targetColumn)) {
