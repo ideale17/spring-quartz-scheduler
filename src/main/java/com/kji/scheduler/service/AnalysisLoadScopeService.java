@@ -14,7 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.kji.scheduler.dto.AnalysisLoadScopeSourceDto;
 import com.kji.scheduler.dto.AnalysisLoadScopeTargetDto;
+import com.kji.scheduler.dto.AnalysisModelDto;
 import com.kji.scheduler.mapper.AnalysisLoadMapper;
+import com.kji.scheduler.mapper.AnalysisModelMapper;
 
 /**
  * 범위 교체(REPLACE_SCOPE) 모델에서 같은 범위를 다시 적재한 경우 이전 적재분을 정리한다.
@@ -31,9 +33,16 @@ public class AnalysisLoadScopeService {
 					.thenComparing(chain -> chain.chainId, Comparator.nullsFirst(Comparator.naturalOrder()));
 	
 	private final AnalysisLoadMapper mapper;
+	private final AnalysisModelMapper modelMapper;
+	private final AnalysisTargetTablePolicy targetTablePolicy;
 	
-	public AnalysisLoadScopeService(AnalysisLoadMapper mapper) {
+	public AnalysisLoadScopeService(
+			AnalysisLoadMapper mapper,
+			AnalysisModelMapper modelMapper,
+			AnalysisTargetTablePolicy targetTablePolicy) {
 		this.mapper = mapper;
+		this.modelMapper = modelMapper;
+		this.targetTablePolicy = targetTablePolicy;
 	}
 	
 	/**
@@ -143,11 +152,26 @@ public class AnalysisLoadScopeService {
 			}
 		}
 		
-		// 6. 업무 테이블 행을 삭제하고 적재 단위를 교체됨으로 표시한다.
+		if (replacements.isEmpty()) {
+			return 0;
+		}
+		
+		// 6. 모델의 적재 대상 테이블을 확인한다. 적재와 같은 허용 규칙을 통과한 테이블에서만 삭제한다.
+		AnalysisModelDto model = modelMapper.findAnalysisModel(analysisModelId);
+		
+		if (model == null) {
+			throw new IllegalStateException("데이터 적재 모델을 찾을 수 없습니다. analysisModelId: " + analysisModelId);
+		}
+		
+		targetTablePolicy.validate(model.getTargetSchema(), model.getTargetTable());
+		
+		String target = AnalysisTargetTablePolicy.qualifiedName(model.getTargetSchema(), model.getTargetTable());
+		
+		// 7. 업무 테이블 행을 삭제하고 적재 단위를 교체됨으로 표시한다.
 		int replacedCount = 0;
 		
 		for (Map.Entry<Long, Long> replacement : replacements.entrySet()) {
-			mapper.deleteRealEstateSaleTradeByLoadSource(replacement.getKey());
+			mapper.deleteLoadRowsByLoadSource(target, replacement.getKey());
 			
 			if (mapper.markLoadReplaced(replacement.getKey(), replacement.getValue()) != 1) {
 				throw new IllegalStateException("적재 단위 교체 표시에 실패했습니다. analysisLoadSourceId: " + replacement.getKey());

@@ -109,6 +109,23 @@ public class AnalysisModelController {
 	}
 	
 	/**
+	 * 데이터 적재 대상으로 선택할 수 있는 업무 테이블 목록을 조회한다.
+	 *
+	 * @return 적재 대상 테이블 목록
+	 */
+	@GetMapping("/target-tables")
+	public ResponseEntity<?> getTargetTableList() {
+		
+		try {
+			// 1. 적재 대상 규칙에 맞는 테이블 목록을 조회한다.
+			return ResponseEntity.ok(analysisModelService.getTargetTableList());
+			
+		} catch (Exception e) {
+			return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("적재 대상 테이블 조회에 실패했습니다.");
+		}
+	}
+	
+	/**
 	 * 데이터 적재 대상 테이블의 컬럼 목록을 조회한다.
 	 *
 	 * @param targetSchema 대상 스키마

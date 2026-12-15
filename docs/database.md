@@ -119,6 +119,18 @@ Quartz 데이터 변경은 기존 Scheduler API를 통해 수행한다.
 
 기존 DB에는 `20261207_auto_task_registration.sql`로 요청 테이블을 추가한다. 자동 적재 등록 대상을 이 테이블로 전환할 때는 이전 버전에서 수집·가공·적재가 더 이상 실행되지 않도록 중지한 뒤 `20261207_auto_task_registration_backfill.sql`을 적용하고 새 버전을 시작한다. 이 스크립트는 기존 자동 적재 등록 대기와 완료·기등록·실패 이력을 옮긴다. 이미 새 요청이 있는 이력은 유지하며 기존 `FAILED` 건은 자동 재시도 대상으로 바꾸지 않는다. 기존 `PENDING` 건에는 시도 횟수 0을, 완료 또는 실패 이력에는 시도 횟수 1을 기록한다. 이관 대상의 가공 결과나 완료·기등록 이력에 필요한 적재 작업이 없으면 제약 위반으로 이관이 롤백된다.
 
+### 적재 대상 테이블
+
+데이터 적재 모델은 설정한 스키마(`analysis.load.target-schemas`, 기본값 `public`, 쉼표로 여러 개)의 일반 테이블 중 다음 규칙에 맞는 테이블을 적재 대상으로 선택할 수 있다. 모델 등록·수정 검증, 대상 컬럼 조회, 적재 실행이 모두 같은 규칙(`AnalysisTargetTablePolicy`)을 사용한다.
+
+- `analysis_load_source_id`(적재 작업 ID)와 `source_item_no`(가공 결과 항목 순번) 컬럼이 있어야 한다. 적재 시스템이 채우는 값이며 필드 매핑 대상이 아니다.
+- 스키마와 테이블 이름은 소문자, 숫자, `_`만 사용한다.
+- 뷰와 파티션 하위 테이블은 제외한다. 파티션 테이블은 상위 테이블을 선택한다.
+- 권장: `UNIQUE (analysis_load_source_id, source_item_no)`와 `sched_analysis_load_source`를 참조하는 FK, 기본키(identity 또는 시퀀스)를 둔다.
+- `analysis_load_source_id`, `source_item_no`, `created_at`과 identity·생성·시퀀스 기본값 컬럼은 시스템 관리 컬럼으로 매핑에서 제외한다.
+
+`GET /analysis-model/target-tables`는 규칙에 맞는 테이블 목록(스키마, 테이블, 테이블 설명)을 반환한다. 적재 저장 SQL의 테이블 이름은 규칙 검증 후 따옴표로 감싼 값만 사용한다. 모델을 만든 뒤에는 대상 테이블을 바꿀 수 없다.
+
 ### 범위 교체 적재
 
 적재 모델의 `LOAD_STRATEGY`는 기본값 `APPEND`(기존처럼 계속 추가)와 `REPLACE_SCOPE`(같은 범위를 다시 적재하면 이전 적재분 교체) 중 하나다. `REPLACE_SCOPE` 모델은 `SCHED_ANALYSIS_MODEL_SCOPE_PARAM`에 범위를 판단할 External API 요청 파라미터 이름(예: `LAWD_CD`, `DEAL_YMD`)을 한 개 이상 등록한다. 이름은 요청 파라미터와 대소문자까지 같아야 한다.

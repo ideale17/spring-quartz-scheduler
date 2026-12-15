@@ -57,6 +57,50 @@
 		 ORDER BY ORDINAL_POSITION
 	</select>
 	
+	<!--
+		적재 대상으로 선택할 수 있는 테이블 조회
+		허용 스키마의 일반 테이블(파티션 하위 테이블 제외) 중 적재 관리 컬럼을 가진 테이블
+	-->
+	<select id="findLoadTargetTables" resultType="com.kji.scheduler.dto.AnalysisTargetTableDto">
+		SELECT T.TABLE_SCHEMA AS TARGET_SCHEMA,
+			   T.TABLE_NAME AS TARGET_TABLE,
+			   PG_CATALOG.OBJ_DESCRIPTION(C.OID, 'pg_class') AS DESCRIPTION
+		  FROM INFORMATION_SCHEMA.TABLES T
+		 INNER JOIN PG_CATALOG.PG_NAMESPACE N
+		    ON N.NSPNAME = T.TABLE_SCHEMA
+		 INNER JOIN PG_CATALOG.PG_CLASS C
+		    ON C.RELNAMESPACE = N.OID
+		   AND C.RELNAME = T.TABLE_NAME
+		 WHERE T.TABLE_TYPE = 'BASE TABLE'
+		   AND C.RELISPARTITION = FALSE
+		   AND T.TABLE_SCHEMA IN
+		       <foreach collection="targetSchemas" item="schema" open="(" separator="," close=")">
+		           #{schema}
+		       </foreach>
+		<if test="targetSchema != null">
+		   AND T.TABLE_SCHEMA = #{targetSchema}
+		</if>
+		<if test="targetTable != null">
+		   AND T.TABLE_NAME = #{targetTable}
+		</if>
+		   AND EXISTS (
+		           SELECT 1
+		             FROM INFORMATION_SCHEMA.COLUMNS K
+		            WHERE K.TABLE_SCHEMA = T.TABLE_SCHEMA
+		              AND K.TABLE_NAME = T.TABLE_NAME
+		              AND K.COLUMN_NAME = 'analysis_load_source_id'
+		       )
+		   AND EXISTS (
+		           SELECT 1
+		             FROM INFORMATION_SCHEMA.COLUMNS K
+		            WHERE K.TABLE_SCHEMA = T.TABLE_SCHEMA
+		              AND K.TABLE_NAME = T.TABLE_NAME
+		              AND K.COLUMN_NAME = 'source_item_no'
+		       )
+		 ORDER BY T.TABLE_SCHEMA,
+		          T.TABLE_NAME
+	</select>
+	
 	<!-- 대상 업무 테이블의 컬럼명, 타입, 필수 여부 및 설명 조회 -->
 	<select id="findTargetColumnList" resultType="com.kji.scheduler.dto.AnalysisTargetColumnDto">
 		SELECT C.COLUMN_NAME,
@@ -74,11 +118,13 @@
 			   END AS REQUIRED,
 			   CASE
 				   WHEN C.COLUMN_NAME IN (
-					   'sale_trade_id',
 					   'analysis_load_source_id',
 					   'source_item_no',
 					   'created_at'
 				   )
+				     OR C.IS_IDENTITY = 'YES'
+				     OR C.IS_GENERATED <![CDATA[ <> ]]> 'NEVER'
+				     OR C.COLUMN_DEFAULT LIKE 'nextval(%'
 				   THEN TRUE
 				   ELSE FALSE
 			   END AS SYSTEM_MANAGED

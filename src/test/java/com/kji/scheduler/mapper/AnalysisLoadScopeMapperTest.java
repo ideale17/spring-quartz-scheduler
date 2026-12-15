@@ -2,6 +2,9 @@ package com.kji.scheduler.mapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.io.InputStream;
 import java.sql.ResultSet;
@@ -23,7 +26,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.kji.scheduler.dto.AnalysisLoadScopeTargetDto;
+import com.kji.scheduler.dto.AnalysisModelDto;
 import com.kji.scheduler.service.AnalysisLoadScopeService;
+import com.kji.scheduler.service.AnalysisTargetTablePolicy;
 
 /**
  * 범위 교체 적재의 실행 묶음 판단과 이전 적재분 정리를 실제 Mapper SQL로 확인한다.
@@ -152,7 +157,15 @@ class AnalysisLoadScopeMapperTest {
 
 	@Test
 	void replacesOlderCompletedChainAndKeepsIncompleteNewerOne() throws Exception {
-		AnalysisLoadScopeService service = new AnalysisLoadScopeService(mapper);
+		// H2에서는 대문자 이름으로 만든 테이블이므로 같은 이름을 모델의 대상 테이블로 둔다.
+		AnalysisModelDto model = new AnalysisModelDto();
+		model.setTargetSchema("PUBLIC");
+		model.setTargetTable("REAL_ESTATE_SALE_TRADE");
+		AnalysisModelMapper modelMapper = mock(AnalysisModelMapper.class);
+		when(modelMapper.findAnalysisModel(5L)).thenReturn(model);
+		AnalysisTargetTablePolicy policy = mock(AnalysisTargetTablePolicy.class);
+
+		AnalysisLoadScopeService service = new AnalysisLoadScopeService(mapper, modelMapper, policy);
 
 		assertThat(service.findCleanupTargets(10))
 				.extracting(AnalysisLoadScopeTargetDto::getScopeHash, AnalysisLoadScopeTargetDto::getScopeKey)
@@ -164,6 +177,8 @@ class AnalysisLoadScopeMapperTest {
 
 		assertThat(replacedBy()).containsExactly("1->3", "2->3");
 		assertThat(tradeLoadSourceIds()).containsExactly(3L, 4L, 5L, 6L, 7L);
+
+		verify(policy).validate("PUBLIC", "REAL_ESTATE_SALE_TRADE");
 
 		// 다시 실행해도 결과가 같다.
 		assertThat(service.cleanupScope(5L, SCOPE)).isZero();

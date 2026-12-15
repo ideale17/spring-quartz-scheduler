@@ -22,6 +22,7 @@ import com.kji.scheduler.dto.AnalysisLoadResultPageDto;
 import com.kji.scheduler.dto.AnalysisLoadResultSearchDto;
 import com.kji.scheduler.dto.AnalysisModelDto;
 import com.kji.scheduler.dto.AnalysisTargetColumnDto;
+import com.kji.scheduler.dto.AnalysisTargetTableDto;
 import com.kji.scheduler.mapper.AnalysisLoadMapper;
 import com.kji.scheduler.mapper.AnalysisModelMapper;
 import com.kji.scheduler.mapper.TransformRuleMapper;
@@ -44,10 +45,17 @@ class AnalysisLoadResultServiceTest {
 		
 		ObjectMapper objectMapper = new ObjectMapper();
 		
+		// 실거래 테이블만 적재 관리 컬럼을 가진 테이블로 조회되도록 설정한다.
+		AnalysisTargetTableDto targetTable = new AnalysisTargetTableDto();
+		targetTable.setTargetSchema("public");
+		targetTable.setTargetTable(TABLE);
+		when(modelMapper.findLoadTargetTables(List.of("public"), "public", TABLE)).thenReturn(List.of(targetTable));
+		
 		modelService = new AnalysisModelService(
 				modelMapper,
 				mock(TransformRuleMapper.class),
-				objectMapper);
+				objectMapper,
+				new AnalysisTargetTablePolicy(modelMapper, List.of("public")));
 		
 		service = new AnalysisLoadResultService(
 				modelMapper,

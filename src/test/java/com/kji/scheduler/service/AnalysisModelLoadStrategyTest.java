@@ -18,7 +18,8 @@ import com.kji.scheduler.mapper.TransformRuleMapper;
 class AnalysisModelLoadStrategyTest {
 
 	private final AnalysisModelService service = new AnalysisModelService(
-			mock(AnalysisModelMapper.class), mock(TransformRuleMapper.class), new ObjectMapper());
+			mock(AnalysisModelMapper.class), mock(TransformRuleMapper.class), new ObjectMapper(),
+			mock(AnalysisTargetTablePolicy.class));
 
 	@Test
 	void defaultsToAppendAndDropsScopeParams() {
