@@ -190,6 +190,75 @@ class TransformEngineServiceTest {
 	}
 	
 	@Test
+	void XML_반복요소가_없고_상위요소가_있으면_0건() {
+		
+		// 1. 거래가 없어 item 없이 items만 있는 응답을 준비한다.
+		version.setDataFormat("XML");
+		version.setRepeatPath("response.body.items.item");
+		
+		String rawData = """
+				<response>
+					<body>
+						<items/>
+						<totalCount>0</totalCount>
+					</body>
+				</response>
+				""";
+		
+		List<TransformRuleFieldDto> fields = List.of(
+				createField("aptNm", "apartmentName", "STRING", "Y"));
+		
+		// 2. XML 가공을 실행한다.
+		JsonNode result = service.transformXml(rawData, version, fields);
+		
+		// 3. 빈 배열로 가공되었는지 검증한다.
+		assertTrue(result.isArray());
+		assertEquals(0, result.size());
+	}
+	
+	@Test
+	void XML_반복요소와_상위요소가_모두_없으면_실패() {
+		
+		// 1. items 없이 오류 내용만 있는 응답을 준비한다.
+		version.setDataFormat("XML");
+		version.setRepeatPath("response.body.items.item");
+		
+		String rawData = """
+				<response>
+					<header>
+						<resultCode>99</resultCode>
+					</header>
+				</response>
+				""";
+		
+		List<TransformRuleFieldDto> fields = List.of(
+				createField("aptNm", "apartmentName", "STRING", "Y"));
+		
+		// 2. 반복 경로 오류로 실패하는지 검증한다.
+		IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+				() -> service.transformXml(rawData, version, fields));
+		
+		assertEquals("반복 경로에 해당하는 XML 데이터가 없습니다.", exception.getMessage());
+	}
+	
+	@Test
+	void XML_한단계_반복경로가_루트와_다르면_실패() {
+		
+		// 1. 상위 요소가 없는 한 단계 반복 경로를 준비한다.
+		version.setDataFormat("XML");
+		version.setRepeatPath("item");
+		
+		String rawData = "<response><item><aptNm>A</aptNm></item></response>";
+		
+		List<TransformRuleFieldDto> fields = List.of(
+				createField("aptNm", "apartmentName", "STRING", "Y"));
+		
+		// 2. 상위 요소를 판단할 수 없으므로 기존처럼 실패하는지 검증한다.
+		assertThrows(IllegalArgumentException.class,
+				() -> service.transformXml(rawData, version, fields));
+	}
+	
+	@Test
 	void XML_DTD_사용차단() {
 		
 		version.setDataFormat("XML");
