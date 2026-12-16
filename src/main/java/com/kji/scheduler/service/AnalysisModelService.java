@@ -2,6 +2,7 @@ package com.kji.scheduler.service;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -35,6 +36,13 @@ public class AnalysisModelService {
 					"NUMBER_NORMALIZE",
 					"DATE_PARSE",
 					"DATE_PARTS");
+	
+	private static final Set<String> LOAD_STRATEGIES =
+			Set.of(
+					"APPEND",
+					"REPLACE_SCOPE");
+	
+	private static final int MAX_SCOPE_PARAM_COUNT = 10;
 	
 	private final AnalysisModelMapper mapper;
 	private final TransformRuleMapper transformRuleMapper;
@@ -201,6 +209,9 @@ public class AnalysisModelService {
 					"데이터 적재 모델을 찾을 수 없습니다. analysisModelId: " + analysisModelId);
 		}
 		
+		// 3. 적재 범위 파라미터를 함께 조회한다.
+		model.setScopeParams(new ArrayList<>(mapper.findAnalysisModelScopeParams(analysisModelId)));
+		
 		return model;
 	}
 	
@@ -308,6 +319,8 @@ public class AnalysisModelService {
 			throw new IllegalStateException("데이터 적재 모델 등록에 실패했습니다.");
 		}
 		
+		saveScopeParams(model.getAnalysisModelId(), model.getScopeParams());
+		
 		// 3. 최초 모델 버전을 등록한다.
 		version.setAnalysisModelVersionId(null);
 		version.setAnalysisModelId(model.getAnalysisModelId());
@@ -374,6 +387,8 @@ public class AnalysisModelService {
 		if (!"Y".equals(model.getEnabled()) && !"N".equals(model.getEnabled())) {
 			throw new IllegalArgumentException("모델 사용 여부가 올바르지 않습니다.");
 		}
+		
+		validateLoadStrategy(model);
 		
 		// 3. 적재 대상 테이블을 검증한다.
 		String targetSchema = normalize(model.getTargetSchema());
@@ -567,6 +582,85 @@ public class AnalysisModelService {
 	}
 	
 	/**
+	 * 적재 방식과 적재 범위 파라미터를 검증하고 정리한다.
+	 * APPEND는 범위 파라미터를 사용하지 않고, REPLACE_SCOPE는 한 개 이상 필요하다.
+	 *
+	 * @param model 모델 기본 정보
+	 */
+	void validateLoadStrategy(AnalysisModelDto model) {
+		
+		// 1. 적재 방식이 없으면 기존 동작인 APPEND로 저장한다.
+		String loadStrategy = normalize(model.getLoadStrategy());
+		
+		if (loadStrategy == null) {
+			loadStrategy = "APPEND";
+		}
+		
+		loadStrategy = loadStrategy.toUpperCase(Locale.ROOT);
+		
+		if (!LOAD_STRATEGIES.contains(loadStrategy)) {
+			throw new IllegalArgumentException("지원하지 않는 적재 방식입니다: " + loadStrategy);
+		}
+		
+		model.setLoadStrategy(loadStrategy);
+		
+		// 2. APPEND는 범위 파라미터를 저장하지 않는다.
+		if ("APPEND".equals(loadStrategy)) {
+			model.setScopeParams(new ArrayList<>());
+			return;
+		}
+		
+		// 3. 범위 파라미터 이름의 공백과 중복을 정리한다.
+		Set<String> names = new LinkedHashSet<>();
+		
+		if (model.getScopeParams() != null) {
+			for (String name : model.getScopeParams()) {
+				String paramName = normalize(name);
+				
+				if (paramName == null) {
+					continue;
+				}
+				
+				if (paramName.length() > 200 || !paramName.matches("[A-Za-z0-9_.\\-]+")) {
+					throw new IllegalArgumentException("적재 범위 파라미터 이름이 올바르지 않습니다: " + paramName);
+				}
+				
+				names.add(paramName);
+			}
+		}
+		
+		// 4. REPLACE_SCOPE에 필요한 범위 파라미터 개수를 확인한다.
+		if (names.isEmpty()) {
+			throw new IllegalArgumentException("범위 교체 적재 방식은 범위 파라미터를 한 개 이상 지정해야 합니다.");
+		}
+		
+		if (names.size() > MAX_SCOPE_PARAM_COUNT) {
+			throw new IllegalArgumentException("적재 범위 파라미터는 최대 " + MAX_SCOPE_PARAM_COUNT + "개까지 지정할 수 있습니다.");
+		}
+		
+		model.setScopeParams(new ArrayList<>(names));
+	}
+	
+	/**
+	 * 적재 범위 파라미터를 입력 순서대로 저장한다.
+	 *
+	 * @param analysisModelId 모델 식별자
+	 * @param scopeParams 범위 파라미터 이름 목록
+	 */
+	private void saveScopeParams(Long analysisModelId, List<String> scopeParams) {
+		
+		if (scopeParams == null) {
+			return;
+		}
+		
+		for (int i = 0; i < scopeParams.size(); i++) {
+			if (mapper.insertAnalysisModelScopeParam(analysisModelId, scopeParams.get(i), i + 1) != 1) {
+				throw new IllegalStateException("적재 범위 파라미터 저장에 실패했습니다: " + scopeParams.get(i));
+			}
+		}
+	}
+	
+	/**
 	 * 공백 문자열을 null로 변환한다.
 	 */
 	private String normalize(String value) {
@@ -628,10 +722,15 @@ public class AnalysisModelService {
 		List<AnalysisModelFieldDto> savedFields = getAnalysisModelFields(savedVersion.getAnalysisModelVersionId());
 		
 		// 6. 기본 정보 변경 여부를 확인한다.
+		boolean scopeChanged =
+				!Objects.equals(savedModel.getLoadStrategy(), model.getLoadStrategy())
+				|| !Objects.equals(savedModel.getScopeParams(), model.getScopeParams());
+		
 		boolean basicChanged =
 				!Objects.equals(savedModel.getModelName(), model.getModelName())
 				|| !Objects.equals(savedModel.getDescription(), model.getDescription())
-				|| !Objects.equals(savedModel.getEnabled(), model.getEnabled());
+				|| !Objects.equals(savedModel.getEnabled(), model.getEnabled())
+				|| scopeChanged;
 		
 		// 7. 버전 생성이 필요한 변경인지 확인한다.
 		boolean mappingChanged =
@@ -653,6 +752,12 @@ public class AnalysisModelService {
 			
 			if (mapper.updateAnalysisModel(model) != 1) {
 				throw new IllegalStateException("데이터 적재 모델이 변경되었습니다. 다시 조회해 주세요.");
+			}
+			
+			// 적재 방식이나 범위 파라미터가 바뀐 경우 범위 파라미터를 다시 저장한다.
+			if (scopeChanged) {
+				mapper.deleteAnalysisModelScopeParams(analysisModelId);
+				saveScopeParams(analysisModelId, model.getScopeParams());
 			}
 		}
 		

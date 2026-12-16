@@ -282,12 +282,18 @@
                L.STATUS,
                M.TARGET_SCHEMA,
                M.TARGET_TABLE,
-               CAST(R.RESULT_DATA AS TEXT) AS RESULT_DATA
+               CAST(R.RESULT_DATA AS TEXT) AS RESULT_DATA,
+               M.LOAD_STRATEGY,
+               L.RAW_DATA_ID,
+               D.EXECUTION_ID,
+               D.REQUEST_ID
           FROM SCHED_ANALYSIS_LOAD_SOURCE L
          INNER JOIN SCHED_ANALYSIS_MODEL_VERSION V
             ON L.ANALYSIS_MODEL_VERSION_ID = V.ANALYSIS_MODEL_VERSION_ID
          INNER JOIN SCHED_ANALYSIS_MODEL M
             ON V.ANALYSIS_MODEL_ID = M.ANALYSIS_MODEL_ID
+         INNER JOIN SCHED_COLLECT_RAW_DATA D
+            ON L.RAW_DATA_ID = D.RAW_DATA_ID
          INNER JOIN SCHED_TRANSFORM_RESULT R
             ON L.TRANSFORM_RESULT_ID = R.TRANSFORM_RESULT_ID
          INNER JOIN SCHED_TRANSFORM_TASK T
@@ -340,6 +346,194 @@
            AND STATUS = 'RUNNING'
     </update>
     
+    <!-- 적재 범위 키를 만들 원본 요청의 파라미터 조회 -->
+    <select id="findRequestParams" resultType="com.kji.scheduler.dto.AnalysisLoadRequestParamDto">
+        SELECT PARAM_LOCATION,
+               PARAM_NAME,
+               PARAM_VALUE
+          FROM SCHED_EXTERNAL_API_REQUEST_PARAM
+         WHERE REQUEST_ID = #{requestId}
+         ORDER BY PARAM_LOCATION DESC,
+                  REQUEST_PARAM_ID
+    </select>
+    
+    <!-- 이어서 실행(RESUME)을 거슬러 올라가 실행 묶음의 최초 실행 ID 조회 -->
+    <select id="findExecutionChainRootId" resultType="string">
+        WITH RECURSIVE CHAIN (EXECUTION_ID, SOURCE_EXECUTION_ID, REPROCESS_MODE, DEPTH) AS (
+            SELECT E.EXECUTION_ID,
+                   E.SOURCE_EXECUTION_ID,
+                   E.REPROCESS_MODE,
+                   0
+              FROM SCHED_EXTERNAL_API_EXEC_LOG E
+             WHERE E.EXECUTION_ID = #{executionId}
+            UNION ALL
+            SELECT P.EXECUTION_ID,
+                   P.SOURCE_EXECUTION_ID,
+                   P.REPROCESS_MODE,
+                   C.DEPTH + 1
+              FROM SCHED_EXTERNAL_API_EXEC_LOG P
+             INNER JOIN CHAIN C
+                ON P.EXECUTION_ID = C.SOURCE_EXECUTION_ID
+             WHERE C.REPROCESS_MODE = 'RESUME'
+               AND C.DEPTH <![CDATA[ < ]]> 100
+        )
+        SELECT EXECUTION_ID
+          FROM CHAIN
+         ORDER BY DEPTH DESC
+         FETCH FIRST 1 ROWS ONLY
+    </select>
+    
+    <!-- 적재 단위의 범위 키와 실행 묶음 저장 -->
+    <update id="updateLoadScope">
+        UPDATE SCHED_ANALYSIS_LOAD_SOURCE
+           SET SCOPE_KEY = #{scopeKey},
+               SCOPE_HASH = #{scopeHash},
+               SCOPE_CHAIN_ID = #{scopeChainId},
+               UPDATED_AT = CURRENT_TIMESTAMP
+         WHERE ANALYSIS_LOAD_SOURCE_ID = #{analysisLoadSourceId}
+           AND STATUS = 'RUNNING'
+    </update>
+    
+    <!-- 범위 교체 모델에서 같은 범위를 서로 다른 실행 묶음이 적재한 범위 조회 -->
+    <select id="findScopeCleanupTargets" resultType="com.kji.scheduler.dto.AnalysisLoadScopeTargetDto">
+        SELECT V.ANALYSIS_MODEL_ID,
+               L.SCOPE_HASH,
+               MIN(L.SCOPE_KEY) AS SCOPE_KEY
+          FROM SCHED_ANALYSIS_LOAD_SOURCE L
+         INNER JOIN SCHED_ANALYSIS_MODEL_VERSION V
+            ON L.ANALYSIS_MODEL_VERSION_ID = V.ANALYSIS_MODEL_VERSION_ID
+         INNER JOIN SCHED_ANALYSIS_MODEL M
+            ON V.ANALYSIS_MODEL_ID = M.ANALYSIS_MODEL_ID
+         WHERE M.LOAD_STRATEGY = 'REPLACE_SCOPE'
+           AND L.SCOPE_HASH IS NOT NULL
+           AND L.REPLACED_AT IS NULL
+           AND L.STATUS = 'SUCCESS'
+         GROUP BY V.ANALYSIS_MODEL_ID,
+                  L.SCOPE_HASH
+        HAVING COUNT(DISTINCT L.SCOPE_CHAIN_ID) <![CDATA[ > ]]> 1
+         ORDER BY MAX(L.UPDATED_AT) DESC,
+                  MIN(L.ANALYSIS_LOAD_SOURCE_ID)
+         FETCH FIRST #{limit} ROWS ONLY
+    </select>
+    
+    <!-- 같은 범위의 교체 전 적재 단위를 정리 중 다른 Worker가 바꾸지 못하도록 잠금 -->
+    <select id="lockScopeLoadSources" resultType="long">
+        SELECT L.ANALYSIS_LOAD_SOURCE_ID
+          FROM SCHED_ANALYSIS_LOAD_SOURCE L
+         WHERE L.SCOPE_HASH = #{scopeHash}
+           AND L.REPLACED_AT IS NULL
+           AND L.ANALYSIS_MODEL_VERSION_ID IN (
+               SELECT ANALYSIS_MODEL_VERSION_ID
+                 FROM SCHED_ANALYSIS_MODEL_VERSION
+                WHERE ANALYSIS_MODEL_ID = #{analysisModelId}
+           )
+         ORDER BY L.ANALYSIS_LOAD_SOURCE_ID
+           FOR UPDATE
+    </select>
+    
+    <!-- 같은 범위에서 성공했고 아직 교체되지 않은 적재 단위와 실행 묶음 시작 일시 조회 (실행 이력이 있는 묶음만) -->
+    <select id="findScopeLoadSources" resultType="com.kji.scheduler.dto.AnalysisLoadScopeSourceDto">
+        SELECT L.ANALYSIS_LOAD_SOURCE_ID,
+               L.SCOPE_CHAIN_ID,
+               E.STARTED_AT AS CHAIN_STARTED_AT
+          FROM SCHED_ANALYSIS_LOAD_SOURCE L
+         INNER JOIN SCHED_ANALYSIS_MODEL_VERSION V
+            ON L.ANALYSIS_MODEL_VERSION_ID = V.ANALYSIS_MODEL_VERSION_ID
+         INNER JOIN SCHED_EXTERNAL_API_EXEC_LOG E
+            ON L.SCOPE_CHAIN_ID = E.EXECUTION_ID
+         WHERE V.ANALYSIS_MODEL_ID = #{analysisModelId}
+           AND L.SCOPE_HASH = #{scopeHash}
+           AND L.STATUS = 'SUCCESS'
+           AND L.REPLACED_AT IS NULL
+         ORDER BY L.ANALYSIS_LOAD_SOURCE_ID
+    </select>
+    
+    <!--
+        실행 묶음의 수집, 적재 현황 조회
+        - SUCCESS_EXECUTION_COUNT: 묶음(최초 실행 + 이어서 실행)에서 성공한 실행 수
+        - RECEIVED_COUNT: 묶음이 받은 원본 수
+        - LOADED_COUNT: 그중 이 모델로 적재에 성공한 원본 수
+        성공한 실행이 있고 RECEIVED_COUNT = LOADED_COUNT 이면 범위를 끝까지 받고 모두 적재한 묶음이다.
+    -->
+    <select id="findChainLoadStatus" resultType="com.kji.scheduler.dto.AnalysisLoadChainStatusDto">
+        WITH RECURSIVE CHAIN (EXECUTION_ID, DEPTH) AS (
+            -- 최초 실행에서 시작해 이어서 실행(RESUME)을 따라 내려간다.
+            SELECT E.EXECUTION_ID,
+                   0
+              FROM SCHED_EXTERNAL_API_EXEC_LOG E
+             WHERE E.EXECUTION_ID = #{scopeChainId}
+            UNION ALL
+            SELECT E.EXECUTION_ID,
+                   C.DEPTH + 1
+              FROM SCHED_EXTERNAL_API_EXEC_LOG E
+             INNER JOIN CHAIN C
+                ON E.SOURCE_EXECUTION_ID = C.EXECUTION_ID
+             WHERE E.REPROCESS_MODE = 'RESUME'
+               AND C.DEPTH <![CDATA[ < ]]> 100
+        ),
+        EXECUTION_STATUS (SUCCESS_EXECUTION_COUNT) AS (
+            SELECT COUNT(*) AS SUCCESS_EXECUTION_COUNT
+              FROM SCHED_EXTERNAL_API_EXEC_LOG E
+             INNER JOIN CHAIN C
+                ON E.EXECUTION_ID = C.EXECUTION_ID
+             WHERE E.STATUS = 'SUCCESS'
+        ),
+        LOADED_RAW_DATA (RAW_DATA_ID) AS (
+            SELECT DISTINCT L.RAW_DATA_ID
+              FROM SCHED_ANALYSIS_LOAD_SOURCE L
+             INNER JOIN SCHED_ANALYSIS_MODEL_VERSION V
+                ON L.ANALYSIS_MODEL_VERSION_ID = V.ANALYSIS_MODEL_VERSION_ID
+             WHERE V.ANALYSIS_MODEL_ID = #{analysisModelId}
+               AND L.STATUS = 'SUCCESS'
+        ),
+        RAW_DATA_STATUS (RECEIVED_COUNT, LOADED_COUNT) AS (
+            SELECT COUNT(D.RAW_DATA_ID) AS RECEIVED_COUNT,
+                   COUNT(R.RAW_DATA_ID) AS LOADED_COUNT
+              FROM SCHED_COLLECT_RAW_DATA D
+             INNER JOIN CHAIN C
+                ON D.EXECUTION_ID = C.EXECUTION_ID
+              LEFT JOIN LOADED_RAW_DATA R
+                ON D.RAW_DATA_ID = R.RAW_DATA_ID
+        )
+        SELECT S.SUCCESS_EXECUTION_COUNT,
+               R.RECEIVED_COUNT,
+               R.LOADED_COUNT
+          FROM EXECUTION_STATUS S
+         CROSS JOIN RAW_DATA_STATUS R
+    </select>
+    
+    <!-- 같은 원본을 이 모델로 먼저 적재한 적재 단위 조회 (모델 버전을 바꿔 다시 적재한 경우) -->
+    <select id="findPreviousLoadsOfRawData" resultType="long">
+        SELECT L.ANALYSIS_LOAD_SOURCE_ID
+          FROM SCHED_ANALYSIS_LOAD_SOURCE L
+         INNER JOIN SCHED_ANALYSIS_MODEL_VERSION V
+            ON L.ANALYSIS_MODEL_VERSION_ID = V.ANALYSIS_MODEL_VERSION_ID
+         WHERE V.ANALYSIS_MODEL_ID = #{analysisModelId}
+           AND L.RAW_DATA_ID = #{rawDataId}
+           AND L.ANALYSIS_LOAD_SOURCE_ID <![CDATA[ <> ]]> #{analysisLoadSourceId}
+           AND L.STATUS = 'SUCCESS'
+           AND L.REPLACED_AT IS NULL
+         ORDER BY L.ANALYSIS_LOAD_SOURCE_ID
+           FOR UPDATE OF L
+    </select>
+    
+    <!-- 교체된 적재 단위의 업무 테이블 행 삭제 (검증 후 따옴표로 감싼 대상 테이블) -->
+    <delete id="deleteLoadRowsByLoadSource">
+        DELETE FROM ${target}
+         WHERE ANALYSIS_LOAD_SOURCE_ID = #{analysisLoadSourceId}
+    </delete>
+    
+    <!-- 적재 단위를 교체됨으로 표시 -->
+    <update id="markLoadReplaced">
+        UPDATE SCHED_ANALYSIS_LOAD_SOURCE
+           SET REPLACED_AT = CURRENT_TIMESTAMP,
+               REPLACED_BY_LOAD_SOURCE_ID = #{replacedByLoadSourceId},
+               UPDATED_AT = CURRENT_TIMESTAMP
+         WHERE ANALYSIS_LOAD_SOURCE_ID = #{analysisLoadSourceId}
+           AND STATUS = 'SUCCESS'
+           AND REPLACED_AT IS NULL
+    </update>
+    
     <!-- 적재 실행 이력 조회 -->
     <select id="findAnalysisLoadHistory"
             parameterType="com.kji.scheduler.dto.AnalysisLoadHistorySearchDto"
@@ -368,7 +562,10 @@
                L.STATUS,
                L.LOADED_COUNT,
                L.ERROR_MESSAGE,
-               COALESCE(L.FINISHED_AT, L.STARTED_AT, L.CREATED_AT) AS PROCESSED_AT
+               COALESCE(L.FINISHED_AT, L.STARTED_AT, L.CREATED_AT) AS PROCESSED_AT,
+               L.SCOPE_KEY,
+               L.REPLACED_AT,
+               L.REPLACED_BY_LOAD_SOURCE_ID
           FROM SCHED_ANALYSIS_LOAD_SOURCE L
          INNER JOIN SCHED_ANALYSIS_MODEL_VERSION MV
             ON L.ANALYSIS_MODEL_VERSION_ID = MV.ANALYSIS_MODEL_VERSION_ID

@@ -6,11 +6,15 @@ import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import com.kji.scheduler.dto.AnalysisLoadChainStatusDto;
 import com.kji.scheduler.dto.AnalysisLoadColumnValueDto;
 import com.kji.scheduler.dto.AnalysisLoadHistoryDto;
 import com.kji.scheduler.dto.AnalysisLoadHistorySearchDto;
 import com.kji.scheduler.dto.AnalysisLoadListDto;
+import com.kji.scheduler.dto.AnalysisLoadRequestParamDto;
 import com.kji.scheduler.dto.AnalysisLoadResultSearchDto;
+import com.kji.scheduler.dto.AnalysisLoadScopeSourceDto;
+import com.kji.scheduler.dto.AnalysisLoadScopeTargetDto;
 import com.kji.scheduler.dto.AnalysisLoadSearchDto;
 import com.kji.scheduler.dto.AnalysisLoadSourceDto;
 
@@ -153,6 +157,77 @@ public interface AnalysisLoadMapper {
 	int markLoadFailed(
 			@Param("analysisLoadSourceId") Long analysisLoadSourceId,
 			@Param("errorMessage") String errorMessage);
+	
+	/**
+	 * 원본 데이터를 받은 API 요청의 파라미터를 조회한다.
+	 */
+	List<AnalysisLoadRequestParamDto> findRequestParams(@Param("requestId") Long requestId);
+	
+	/**
+	 * 이어서 실행(RESUME)으로 연결된 실행 묶음의 첫 실행 ID를 조회한다.
+	 */
+	String findExecutionChainRootId(@Param("executionId") String executionId);
+	
+	/**
+	 * 적재 중인 적재 단위에 범위 키와 실행 묶음 ID를 기록한다.
+	 */
+	int updateLoadScope(
+			@Param("analysisLoadSourceId") Long analysisLoadSourceId,
+			@Param("scopeKey") String scopeKey,
+			@Param("scopeHash") String scopeHash,
+			@Param("scopeChainId") String scopeChainId);
+	
+	/**
+	 * 이전 적재분 정리가 필요한 모델과 범위 키를 조회한다.
+	 */
+	List<AnalysisLoadScopeTargetDto> findScopeCleanupTargets(@Param("limit") int limit);
+	
+	/**
+	 * 정리할 범위의 적재 단위를 잠근다.
+	 */
+	List<Long> lockScopeLoadSources(
+			@Param("analysisModelId") Long analysisModelId,
+			@Param("scopeHash") String scopeHash);
+	
+	/**
+	 * 범위의 교체 전 적재 단위와 실행 묶음 정보를 조회한다.
+	 */
+	List<AnalysisLoadScopeSourceDto> findScopeLoadSources(
+			@Param("analysisModelId") Long analysisModelId,
+			@Param("scopeHash") String scopeHash);
+	
+	/**
+	 * 실행 묶음의 성공 실행 수, 받은 원본 수, 이 모델로 적재한 원본 수를 조회한다.
+	 */
+	AnalysisLoadChainStatusDto findChainLoadStatus(
+			@Param("analysisModelId") Long analysisModelId,
+			@Param("scopeChainId") String scopeChainId);
+	
+	/**
+	 * 같은 원본을 이 모델로 먼저 적재한 적재 단위를 잠그고 조회한다.
+	 */
+	List<Long> findPreviousLoadsOfRawData(
+			@Param("analysisModelId") Long analysisModelId,
+			@Param("rawDataId") Long rawDataId,
+			@Param("analysisLoadSourceId") Long analysisLoadSourceId);
+	
+	/**
+	 * 적재 단위로 적재된 업무 테이블 행을 삭제한다.
+	 *
+	 * @param target 검증 후 따옴표로 감싼 대상 테이블 이름("schema"."table")
+	 * @param analysisLoadSourceId 적재 작업 식별자
+	 * @return 삭제된 행 수
+	 */
+	int deleteLoadRowsByLoadSource(
+			@Param("target") String target,
+			@Param("analysisLoadSourceId") Long analysisLoadSourceId);
+	
+	/**
+	 * 적재 단위를 교체됨으로 표시한다.
+	 */
+	int markLoadReplaced(
+			@Param("analysisLoadSourceId") Long analysisLoadSourceId,
+			@Param("replacedByLoadSourceId") Long replacedByLoadSourceId);
 	
 	/**
 	 * 검색 조건과 페이징 정보로 적재 실행 이력을 조회한다.

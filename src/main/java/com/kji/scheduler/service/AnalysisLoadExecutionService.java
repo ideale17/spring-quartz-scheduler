@@ -1,15 +1,20 @@
 package com.kji.scheduler.service;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +23,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kji.scheduler.dto.AnalysisLoadColumnValueDto;
+import com.kji.scheduler.dto.AnalysisLoadRequestParamDto;
 import com.kji.scheduler.dto.AnalysisLoadSourceDto;
 import com.kji.scheduler.dto.AnalysisModelFieldDto;
 import com.kji.scheduler.dto.AnalysisModelRequestDto;
@@ -170,11 +176,172 @@ public class AnalysisLoadExecutionService {
 			loadedCount++;
 		}
 		
-		// 11. 전체 저장 성공 후 적재 건수와 상태를 변경한다.
+		// 11. 범위 교체 모델이면 이 적재의 범위 키와 실행 묶음을 기록하고,
+		//     같은 원본을 먼저 적재한 적재분(모델 버전을 바꿔 다시 적재한 경우)을 바로 교체한다.
+		if ("REPLACE_SCOPE".equals(source.getLoadStrategy())) {
+			recordLoadScope(source);
+			replacePreviousLoadsOfRawData(source, target);
+		}
+		
+		// 12. 전체 저장 성공 후 적재 건수와 상태를 변경한다.
 		if (loadMapper.markLoadSuccess(analysisLoadSourceId, loadedCount) != 1) {
 			throw new IllegalStateException("적재 작업 성공 상태 변경에 실패했습니다.");
 		}
 		
+	}
+	
+	/**
+	 * 원본 요청 파라미터에서 모델의 범위 파라미터 값을 골라 범위 키를 만들고,
+	 * 이어서 실행을 묶은 실행 묶음 ID와 함께 적재 단위에 저장한다.
+	 *
+	 * @param source 실행 중인 적재 작업
+	 */
+	private void recordLoadScope(AnalysisLoadSourceDto source) {
+		
+		// 1. 모델의 범위 파라미터 이름을 조회한다.
+		List<String> scopeParams = modelMapper.findAnalysisModelScopeParams(source.getAnalysisModelId());
+		
+		if (scopeParams == null || scopeParams.isEmpty()) {
+			throw new IllegalStateException("범위 교체 적재 모델에 범위 파라미터가 없습니다.");
+		}
+		
+		// 2. 원본 요청과 실행 정보가 있는지 확인한다.
+		if (source.getRequestId() == null || source.getExecutionId() == null) {
+			throw new IllegalStateException("원본 요청 정보가 없어 적재 범위를 확인할 수 없습니다.");
+		}
+		
+		// 3. 원본 요청 파라미터에서 범위 키를 만든다.
+		String scopeKey = buildScopeKey(scopeParams, loadMapper.findRequestParams(source.getRequestId()));
+		
+		// 4. 이어서 실행은 원본 실행과 같은 실행 묶음으로 저장한다.
+		String scopeChainId = loadMapper.findExecutionChainRootId(source.getExecutionId());
+		
+		if (scopeChainId == null) {
+			scopeChainId = source.getExecutionId();
+		}
+		
+		if (loadMapper.updateLoadScope(source.getAnalysisLoadSourceId(), scopeKey, hashScopeKey(scopeKey), scopeChainId) != 1) {
+			throw new IllegalStateException("적재 범위 저장에 실패했습니다.");
+		}
+	}
+	
+	/**
+	 * 같은 원본을 이 모델로 먼저 적재한 적재분의 업무 테이블 행을 삭제하고 교체됨으로 표시한다.
+	 * 받은 데이터가 같은 원본을 다시 적재한 것이므로 완료 여부를 따지지 않고 이번 적재로 바로 교체한다.
+	 *
+	 * @param source 실행 중인 적재 작업
+	 * @param target 검증 후 따옴표로 감싼 대상 테이블 이름
+	 */
+	private void replacePreviousLoadsOfRawData(AnalysisLoadSourceDto source, String target) {
+		
+		List<Long> previousIds = loadMapper.findPreviousLoadsOfRawData(
+				source.getAnalysisModelId(),
+				source.getRawDataId(),
+				source.getAnalysisLoadSourceId());
+		
+		for (Long previousId : previousIds) {
+			loadMapper.deleteLoadRowsByLoadSource(target, previousId);
+			
+			if (loadMapper.markLoadReplaced(previousId, source.getAnalysisLoadSourceId()) != 1) {
+				throw new IllegalStateException("이전 적재 교체 표시에 실패했습니다. analysisLoadSourceId: " + previousId);
+			}
+		}
+	}
+	
+	/**
+	 * 범위 파라미터 값을 이름순으로 정렬한 JSON 객체 문자열로 범위 키를 만든다.
+	 * 같은 이름의 요청 파라미터가 여러 개면 앞의 값(Query 우선)을 사용한다.
+	 *
+	 * @param scopeParams 모델의 범위 파라미터 이름
+	 * @param requestParams 원본 요청 파라미터
+	 * @return 범위 키
+	 */
+	static String buildScopeKey(List<String> scopeParams, List<AnalysisLoadRequestParamDto> requestParams) {
+		
+		// 1. 원본 요청 파라미터를 이름별로 정리한다.
+		Map<String, String> paramValues = new HashMap<>();
+		
+		for (AnalysisLoadRequestParamDto param : requestParams) {
+			paramValues.putIfAbsent(param.getParamName(), param.getParamValue());
+		}
+		
+		// 2. 범위 파라미터를 이름순으로 정렬한다.
+		Map<String, String> scopeValues = new TreeMap<>();
+		
+		for (String paramName : scopeParams) {
+			if (!paramValues.containsKey(paramName)) {
+				throw new IllegalStateException("원본 요청에 적재 범위 파라미터가 없습니다: " + paramName);
+			}
+			
+			scopeValues.put(paramName, paramValues.get(paramName));
+		}
+		
+		// 3. 이름순 JSON 객체로 만든다. 범위 채우기 SQL과 같은 문자열이 되도록 직접 작성한다.
+		StringBuilder scopeKey = new StringBuilder("{");
+		
+		for (Map.Entry<String, String> entry : scopeValues.entrySet()) {
+			if (scopeKey.length() > 1) {
+				scopeKey.append(',');
+			}
+			
+			scopeKey.append(toJsonString(entry.getKey())).append(':').append(toJsonString(entry.getValue()));
+		}
+		
+		return scopeKey.append('}').toString();
+	}
+	
+	/**
+	 * 문자열을 JSON 문자열 값으로 변환한다. PostgreSQL to_json(text)과 같은 규칙으로 이스케이프한다.
+	 *
+	 * @param value 원본 문자열
+	 * @return JSON 문자열 값. null이면 null
+	 */
+	static String toJsonString(String value) {
+		
+		if (value == null) {
+			return "null";
+		}
+		
+		StringBuilder json = new StringBuilder(value.length() + 2).append('"');
+		
+		for (int i = 0; i < value.length(); i++) {
+			char c = value.charAt(i);
+			
+			switch (c) {
+				case '"' -> json.append("\\\"");
+				case '\\' -> json.append("\\\\");
+				case '\b' -> json.append("\\b");
+				case '\f' -> json.append("\\f");
+				case '\n' -> json.append("\\n");
+				case '\r' -> json.append("\\r");
+				case '\t' -> json.append("\\t");
+				default -> {
+					if (c < 0x20) {
+						json.append(String.format("\\u%04x", (int) c));
+					} else {
+						json.append(c);
+					}
+				}
+			}
+		}
+		
+		return json.append('"').toString();
+	}
+	
+	/**
+	 * 범위 키(UTF-8)의 SHA-256 값을 소문자 16진수로 만든다.
+	 *
+	 * @param scopeKey 범위 키
+	 * @return 64자리 16진수 해시
+	 */
+	static String hashScopeKey(String scopeKey) {
+		
+		try {
+			byte[] digest = MessageDigest.getInstance("SHA-256").digest(scopeKey.getBytes(StandardCharsets.UTF_8));
+			return HexFormat.of().formatHex(digest);
+		} catch (NoSuchAlgorithmException e) {
+			throw new IllegalStateException("SHA-256을 사용할 수 없습니다.", e);
+		}
 	}
 	
 	/**
