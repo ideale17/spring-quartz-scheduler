@@ -144,6 +144,20 @@ class AnalysisLoadScopeMapperTest {
 	}
 
 	@Test
+	void findsCleanupTargetsAfterLastScope() {
+		// 처음에는 모델과 범위 해시 순서로 앞에서부터 조회한다. 추가만 하는 모델(6)은 대상이 아니다.
+		assertThat(mapper.findScopeCleanupTargets(null, null, 1))
+				.extracting(AnalysisLoadScopeTargetDto::getAnalysisModelId, AnalysisLoadScopeTargetDto::getScopeHash)
+				.containsExactly(tuple(5L, SCOPE));
+		// 지난번에 본 범위 다음부터 조회한다.
+		assertThat(mapper.findScopeCleanupTargets(5L, SCOPE, 1))
+				.extracting(AnalysisLoadScopeTargetDto::getScopeHash)
+				.containsExactly(SCOPE_INCOMPLETE);
+		// 마지막 범위 다음에는 남은 범위가 없다.
+		assertThat(mapper.findScopeCleanupTargets(5L, SCOPE_INCOMPLETE, 1)).isEmpty();
+	}
+
+	@Test
 	void countsChainExecutionsAndLoadedRawData() {
 		// 실패 후 이어서 실행이 성공했고 받은 원본 2개가 모두 적재되었다.
 		assertThat(status(5L, "b1")).isEqualTo("1/2/2");

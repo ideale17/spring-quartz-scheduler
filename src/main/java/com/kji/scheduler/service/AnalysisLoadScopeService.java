@@ -30,6 +30,10 @@ public class AnalysisLoadScopeService {
 	private final AnalysisModelMapper modelMapper;
 	private final AnalysisTargetTablePolicy targetTablePolicy;
 	
+	// 지난번에 조회한 마지막 범위. 다음 조회는 이 범위 다음부터 시작한다(서버를 재시작하면 처음부터).
+	private Long lastModelId;
+	private String lastScopeHash;
+	
 	public AnalysisLoadScopeService(
 			AnalysisLoadMapper mapper,
 			AnalysisModelMapper modelMapper,
@@ -42,19 +46,39 @@ public class AnalysisLoadScopeService {
 	/**
 	 * 같은 범위를 서로 다른 실행 묶음이 적재한 범위를 조회한다.
 	 *
+	 * 지난번에 조회한 마지막 범위 다음부터 조회하고, 끝까지 조회했으면 처음부터 다시 조회한다.
+	 * 정리하지 못하고 남는 범위(새 묶음이 완료되지 않은 범위)가 있어도 다른 범위가 차례대로 정리된다.
+	 *
 	 * @param limit 최대 조회 건수
 	 * @return 정리 대상 모델과 범위 키 목록
 	 */
 	@Transactional(readOnly = true)
-	public List<AnalysisLoadScopeTargetDto> findCleanupTargets(int limit) {
+	public synchronized List<AnalysisLoadScopeTargetDto> findCleanupTargets(int limit) {
 		
 		// 1. 조회 건수를 검증한다.
 		if (limit < 1 || limit > 1000) {
 			throw new IllegalArgumentException("범위 정리 대상 조회 건수는 1~1000 사이여야 합니다.");
 		}
 		
-		// 2. 정리 대상 범위를 조회한다.
-		return mapper.findScopeCleanupTargets(limit);
+		// 2. 지난번에 조회한 마지막 범위 다음부터 정리 대상 범위를 조회한다.
+		List<AnalysisLoadScopeTargetDto> targets = mapper.findScopeCleanupTargets(lastModelId, lastScopeHash, limit);
+		
+		// 3. 끝까지 조회해서 더 없으면 처음부터 다시 조회한다.
+		if (targets.isEmpty() && lastModelId != null) {
+			targets = mapper.findScopeCleanupTargets(null, null, limit);
+		}
+		
+		// 4. 이번에 조회한 마지막 범위를 기억한다.
+		if (targets.isEmpty()) {
+			lastModelId = null;
+			lastScopeHash = null;
+		} else {
+			AnalysisLoadScopeTargetDto last = targets.get(targets.size() - 1);
+			lastModelId = last.getAnalysisModelId();
+			lastScopeHash = last.getScopeHash();
+		}
+		
+		return targets;
 	}
 	
 	/**

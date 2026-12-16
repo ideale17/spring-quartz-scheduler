@@ -408,11 +408,16 @@
            AND L.SCOPE_HASH IS NOT NULL
            AND L.REPLACED_AT IS NULL
            AND L.STATUS = 'SUCCESS'
+        <if test="afterModelId != null">
+           <!-- 지난번에 본 마지막 범위 다음부터 조회한다. -->
+           AND (V.ANALYSIS_MODEL_ID <![CDATA[ > ]]> #{afterModelId}
+                OR (V.ANALYSIS_MODEL_ID = #{afterModelId} AND L.SCOPE_HASH <![CDATA[ > ]]> #{afterScopeHash}))
+        </if>
          GROUP BY V.ANALYSIS_MODEL_ID,
                   L.SCOPE_HASH
         HAVING COUNT(DISTINCT L.SCOPE_CHAIN_ID) <![CDATA[ > ]]> 1
-         ORDER BY MAX(L.UPDATED_AT) DESC,
-                  MIN(L.ANALYSIS_LOAD_SOURCE_ID)
+         ORDER BY V.ANALYSIS_MODEL_ID,
+                  L.SCOPE_HASH
          FETCH FIRST #{limit} ROWS ONLY
     </select>
     
