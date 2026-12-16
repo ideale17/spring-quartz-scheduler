@@ -75,16 +75,19 @@ public class AnalysisLoadScopeService {
 		// 1. 정리 중 같은 범위의 적재 단위가 바뀌지 않도록 잠근다.
 		mapper.lockScopeLoadSources(analysisModelId, scopeHash);
 		
-		// 2. 같은 범위의 적재 단위를 실행 묶음별로 나눈다.
+		// 2. 같은 범위의 적재 단위를 조회한다.
+		List<AnalysisLoadScopeSourceDto> sources = mapper.findScopeLoadSources(analysisModelId, scopeHash);
+		
+		// 3. 적재 단위를 실행 묶음별로 나눈다.
 		Map<String, ChainInfo> chains = new LinkedHashMap<>();
 		
-		for (AnalysisLoadScopeSourceDto source : mapper.findScopeLoadSources(analysisModelId, scopeHash)) {
+		for (AnalysisLoadScopeSourceDto source : sources) {
 			// 실행 묶음이 처음 나오면 새로 만들어 넣고, 이미 있으면 기존 묶음을 꺼낸다.
 			ChainInfo chain = chains.computeIfAbsent(source.getScopeChainId(), id -> new ChainInfo(id, source.getChainStartedAt()));
 			chain.sourceIds.add(source.getAnalysisLoadSourceId());
 		}
 		
-		// 3. 완료된 실행 묶음 중 가장 최근 묶음을 찾는다.
+		// 4. 완료된 실행 묶음 중 가장 최근 묶음을 찾는다.
 		ChainInfo latestComplete = null;
 		
 		for (ChainInfo chain : chains.values()) {
@@ -104,7 +107,7 @@ public class AnalysisLoadScopeService {
 			return 0;
 		}
 		
-		// 4. 모델의 적재 대상 테이블을 확인한다. 적재와 같은 허용 규칙을 통과한 테이블에서만 삭제한다.
+		// 5. 모델의 적재 대상 테이블을 확인한다. 적재와 같은 허용 규칙을 통과한 테이블에서만 삭제한다.
 		AnalysisModelDto model = modelMapper.findAnalysisModel(analysisModelId);
 		
 		if (model == null) {
@@ -115,7 +118,7 @@ public class AnalysisLoadScopeService {
 		
 		String target = AnalysisTargetTablePolicy.qualifiedName(model.getTargetSchema(), model.getTargetTable());
 		
-		// 5. 가장 최근 완료 묶음보다 먼저 시작한 묶음의 업무 테이블 행을 삭제하고 교체됨으로 표시한다.
+		// 6. 가장 최근 완료 묶음보다 먼저 시작한 묶음의 업무 테이블 행을 삭제하고 교체됨으로 표시한다.
 		Long replacedBy = latestComplete.sourceIds.get(0);
 		int replacedCount = 0;
 		
