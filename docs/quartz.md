@@ -166,6 +166,15 @@ Job 실행 파라미터에 `BATCH_SIZE`를 설정하면 실행 한 번의 최대
 
 상세 내용은 `docs/transform.md`에서 관리한다.
 
+### AnalysisLoadWorkerJob
+
+1. 대기 중인 `LOAD` 자동 등록 요청을 처리한다.
+2. `AnalysisLoadWorkerService.processBatch()`로 적재 작업을 선점하여 실행하고 처리 건수를 로그에 기록한다.
+3. 범위 교체(REPLACE_SCOPE) 모델에서 같은 범위를 다시 적재한 경우 이전 적재분을 정리한다.
+4. 적재 처리 오류는 `JobExecutionException`으로 전달하고, 이때는 범위 정리를 하지 않는다.
+
+Job 실행 파라미터에 `BATCH_SIZE`를 설정하면 실행 한 번의 자동 등록 처리 건수, 최대 선점 건수, 정리할 최대 범위 수를 지정할 수 있다. 키를 생략하면 기본값 100건을 사용한다. 등록, 수정, 실행 시 1~100 사이 정수인지 확인하며, 잘못된 값은 거절한다.
+
 ## 8. 동시 실행 제어
 
 현재 두 Job 클래스에 `@DisallowConcurrentExecution`이 적용되어 있다.
