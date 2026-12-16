@@ -2,7 +2,6 @@ package com.kji.scheduler.service;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,10 +25,6 @@ import com.kji.scheduler.mapper.AnalysisModelMapper;
  */
 @Service
 public class AnalysisLoadScopeService {
-	
-	private static final Comparator<ChainInfo> CHAIN_ORDER =
-			Comparator.comparing((ChainInfo chain) -> chain.startedAt, Comparator.nullsFirst(Comparator.naturalOrder()))
-					.thenComparing(chain -> chain.chainId, Comparator.nullsFirst(Comparator.naturalOrder()));
 	
 	private final AnalysisLoadMapper mapper;
 	private final AnalysisModelMapper modelMapper;
@@ -100,7 +95,7 @@ public class AnalysisLoadScopeService {
 			boolean complete = status.getSuccessExecutionCount() > 0
 					&& status.getReceivedCount() == status.getLoadedCount();
 			
-			if (complete && (latestComplete == null || CHAIN_ORDER.compare(chain, latestComplete) > 0)) {
+			if (complete && (latestComplete == null || chain.startedAt.isAfter(latestComplete.startedAt))) {
 				latestComplete = chain;
 			}
 		}
@@ -126,7 +121,7 @@ public class AnalysisLoadScopeService {
 		int replacedCount = 0;
 		
 		for (ChainInfo chain : chains.values()) {
-			if (CHAIN_ORDER.compare(chain, latestComplete) >= 0) {
+			if (!chain.startedAt.isBefore(latestComplete.startedAt)) {
 				continue;
 			}
 			

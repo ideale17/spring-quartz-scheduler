@@ -431,7 +431,7 @@
            FOR UPDATE
     </select>
     
-    <!-- 같은 범위에서 성공했고 아직 교체되지 않은 적재 단위와 실행 묶음 시작 일시 조회 -->
+    <!-- 같은 범위에서 성공했고 아직 교체되지 않은 적재 단위와 실행 묶음 시작 일시 조회 (실행 이력이 있는 묶음만) -->
     <select id="findScopeLoadSources" resultType="com.kji.scheduler.dto.AnalysisLoadScopeSourceDto">
         SELECT L.ANALYSIS_LOAD_SOURCE_ID,
                L.SCOPE_CHAIN_ID,
@@ -439,11 +439,10 @@
           FROM SCHED_ANALYSIS_LOAD_SOURCE L
          INNER JOIN SCHED_ANALYSIS_MODEL_VERSION V
             ON L.ANALYSIS_MODEL_VERSION_ID = V.ANALYSIS_MODEL_VERSION_ID
-          LEFT JOIN SCHED_EXTERNAL_API_EXEC_LOG E
+         INNER JOIN SCHED_EXTERNAL_API_EXEC_LOG E
             ON L.SCOPE_CHAIN_ID = E.EXECUTION_ID
          WHERE V.ANALYSIS_MODEL_ID = #{analysisModelId}
            AND L.SCOPE_HASH = #{scopeHash}
-           AND L.SCOPE_CHAIN_ID IS NOT NULL
            AND L.STATUS = 'SUCCESS'
            AND L.REPLACED_AT IS NULL
          ORDER BY L.ANALYSIS_LOAD_SOURCE_ID
