@@ -178,9 +178,13 @@ public interface AnalysisLoadMapper {
 			@Param("scopeChainId") String scopeChainId);
 	
 	/**
-	 * 이전 적재분 정리가 필요한 모델과 범위 키를 조회한다.
+	 * 이전 적재분 정리가 필요한 모델과 범위 키를 모델과 범위 해시 순서로 조회한다.
+	 * 마지막으로 본 모델과 범위 해시를 넘기면 그 다음 범위부터 조회한다.
 	 */
-	List<AnalysisLoadScopeTargetDto> findScopeCleanupTargets(@Param("limit") int limit);
+	List<AnalysisLoadScopeTargetDto> findScopeCleanupTargets(
+			@Param("afterModelId") Long afterModelId,
+			@Param("afterScopeHash") String afterScopeHash,
+			@Param("limit") int limit);
 	
 	/**
 	 * 정리할 범위의 적재 단위를 잠근다.
