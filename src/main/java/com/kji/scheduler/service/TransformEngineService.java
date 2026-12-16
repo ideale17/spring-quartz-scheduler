@@ -347,6 +347,12 @@ public class TransformEngineService {
 			}
 			
 			if (targets.isEmpty()) {
+				
+				// 반복 경로의 바로 위 요소(예: response.body.items)는 있으면 결과가 0건인 정상 응답으로 본다.
+				if (hasXmlParentElement(root, repeatPath.trim())) {
+					return objectMapper.createArrayNode();
+				}
+				
 				throw new IllegalArgumentException("반복 경로에 해당하는 XML 데이터가 없습니다.");
 			}
 			
@@ -364,6 +370,29 @@ public class TransformEngineService {
 		} catch (Exception e) {
 			throw new IllegalArgumentException("XML 파싱 또는 가공에 실패했습니다: " + e.getMessage(), e);
 		}
+	}
+	
+	/**
+	 * 반복 경로의 바로 위 요소가 있는지 확인한다.
+	 * 예를 들어 반복 경로가 response.body.items.item이면 response.body.items가 있는지 확인한다.
+	 *
+	 * @param root 탐색 시작 요소
+	 * @param repeatPath 반복 경로
+	 * @return 바로 위 요소가 있으면 true
+	 */
+	private boolean hasXmlParentElement(Element root, String repeatPath) {
+		
+		// 1. 반복 경로에서 마지막 요소 이름을 뺀 경로를 구한다.
+		int lastDotIndex = repeatPath.lastIndexOf('.');
+		
+		if (lastDotIndex <= 0) {
+			return false;
+		}
+		
+		String parentPath = repeatPath.substring(0, lastDotIndex);
+		
+		// 2. 바로 위 경로에 해당하는 요소가 있는지 확인한다.
+		return !findXmlElements(root, parentPath).isEmpty();
 	}
 	
 	/**
