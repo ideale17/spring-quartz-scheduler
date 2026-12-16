@@ -34,6 +34,7 @@ import com.kji.scheduler.dto.JobBatchRequest;
 import com.kji.scheduler.dto.JobBatchResponse;
 import com.kji.scheduler.dto.ScheduleType;
 import com.kji.scheduler.dto.UpdateJobRequest;
+import com.kji.scheduler.job.AnalysisLoadWorkerJob;
 import com.kji.scheduler.job.TransformWorkerJob;
 import com.kji.scheduler.mapper.DynamicJobMapper;
 import com.kji.scheduler.repository.JobClassRegistry;
@@ -69,6 +70,21 @@ class DynamicJobServiceTest {
 		request.setScheduleExpr("60");
 		request.setParams(Map.of("BATCH_SIZE", "101"));
 		doReturn(TransformWorkerJob.class).when(jobClassRegistry).getJobClass(request.getJobClassName());
+
+		assertThrows(IllegalArgumentException.class, () -> dynamicJobService.addJob(request));
+
+		verifyNoInteractions(scheduler);
+	}
+
+	@Test
+	void rejectsInvalidLoadBatchSizeBeforeScheduling() {
+		CreateJobRequest request = new CreateJobRequest();
+		request.setJobClassName(AnalysisLoadWorkerJob.class.getName());
+		request.setJobName("load");
+		request.setScheduleType(ScheduleType.SIMPLE);
+		request.setScheduleExpr("60");
+		request.setParams(Map.of("BATCH_SIZE", "101"));
+		doReturn(AnalysisLoadWorkerJob.class).when(jobClassRegistry).getJobClass(request.getJobClassName());
 
 		assertThrows(IllegalArgumentException.class, () -> dynamicJobService.addJob(request));
 

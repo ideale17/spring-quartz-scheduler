@@ -32,6 +32,7 @@ import com.kji.scheduler.dto.JobBatchRequest;
 import com.kji.scheduler.dto.JobBatchResponse;
 import com.kji.scheduler.dto.ScheduleType;
 import com.kji.scheduler.dto.UpdateJobRequest;
+import com.kji.scheduler.job.AnalysisLoadWorkerJob;
 import com.kji.scheduler.job.ExternalApiCallJob;
 import com.kji.scheduler.job.TransformWorkerJob;
 import com.kji.scheduler.mapper.DynamicJobMapper;
@@ -73,6 +74,10 @@ public class DynamicJobService {
 
         if (jobClass == TransformWorkerJob.class) {
             TransformWorkerJob.resolveBatchSize(dataMap);
+        }
+
+        if (jobClass == AnalysisLoadWorkerJob.class) {
+            AnalysisLoadWorkerJob.resolveBatchSize(dataMap);
         }
 
         // 2. JobDetail 생성
@@ -382,6 +387,10 @@ public class DynamicJobService {
 
 	        if (jobDetail.getJobClass() == TransformWorkerJob.class) {
 	            TransformWorkerJob.resolveBatchSize(dataMap);
+	        }
+
+	        if (jobDetail.getJobClass() == AnalysisLoadWorkerJob.class) {
+	            AnalysisLoadWorkerJob.resolveBatchSize(dataMap);
 	        }
 	        
 	        JobDetail updatedJobDetail = jobDetail.getJobBuilder()
