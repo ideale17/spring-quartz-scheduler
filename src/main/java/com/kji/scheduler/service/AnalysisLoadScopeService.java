@@ -82,8 +82,11 @@ public class AnalysisLoadScopeService {
 		Map<String, ChainInfo> chains = new LinkedHashMap<>();
 		
 		for (AnalysisLoadScopeSourceDto source : sources) {
+			String chainId = source.getScopeChainId();
+			LocalDateTime startedAt = source.getChainStartedAt();
+			
 			// 실행 묶음이 처음 나오면 새로 만들어 넣고, 이미 있으면 기존 묶음을 꺼낸다.
-			ChainInfo chain = chains.computeIfAbsent(source.getScopeChainId(), id -> new ChainInfo(id, source.getChainStartedAt()));
+			ChainInfo chain = chains.computeIfAbsent(chainId, id -> new ChainInfo(id, startedAt));
 			chain.sourceIds.add(source.getAnalysisLoadSourceId());
 		}
 		
