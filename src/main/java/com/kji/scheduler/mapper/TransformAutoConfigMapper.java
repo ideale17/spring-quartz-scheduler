@@ -6,6 +6,7 @@ import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import com.kji.scheduler.dto.LinkedExternalApiDto;
 import com.kji.scheduler.dto.TransformAutoConfigDto;
 
 @Mapper
@@ -18,6 +19,15 @@ public interface TransformAutoConfigMapper {
 	 * @return 자동 가공 규칙 연결 목록
 	 */
 	List<TransformAutoConfigDto> findTransformAutoConfigList(@Param("externalApiId") Long externalApiId);
+	
+	/**
+	 * 가공 규칙에 연결된 External API 목록을 조회한다.
+	 * 연결 설정과 External API가 모두 사용 중인 것만 조회한다.
+	 *
+	 * @param transformRuleId 가공 규칙 식별자
+	 * @return 연결된 External API 목록
+	 */
+	List<LinkedExternalApiDto> findLinkedExternalApiList(@Param("transformRuleId") Long transformRuleId);
 	
 	/**
 	 * External API에 연결된 자동 가공 규칙을 모두 삭제한다.

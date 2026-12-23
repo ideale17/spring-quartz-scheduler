@@ -40,6 +40,19 @@
 		 ORDER BY R.RULE_NAME, C.AUTO_CONFIG_ID
 	</select>
 	
+	<!-- 가공 규칙에 연결된 사용 중인 External API 목록 조회 -->
+	<select id="findLinkedExternalApiList" resultType="com.kji.scheduler.dto.LinkedExternalApiDto">
+		SELECT A.EXTERNAL_API_ID,
+			   A.API_NAME
+		  FROM SCHED_TRANSFORM_AUTO_CONFIG C
+		 INNER JOIN SCHED_EXTERNAL_API A
+		    ON A.EXTERNAL_API_ID = C.EXTERNAL_API_ID
+		 WHERE C.TRANSFORM_RULE_ID = #{transformRuleId}
+		   AND C.ENABLED = 'Y'
+		   AND A.ENABLED = 'Y'
+		 ORDER BY A.API_NAME, A.EXTERNAL_API_ID
+	</select>
+	
 	<!-- External API별 자동 가공 규칙 연결 삭제 -->
 	<delete id="deleteTransformAutoConfigs">
 		DELETE FROM SCHED_TRANSFORM_AUTO_CONFIG

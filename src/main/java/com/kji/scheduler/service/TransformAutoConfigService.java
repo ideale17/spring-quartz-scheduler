@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.kji.scheduler.dto.AnalysisModelDto;
 import com.kji.scheduler.dto.AnalysisModelVersionDto;
+import com.kji.scheduler.dto.LinkedExternalApiDto;
 import com.kji.scheduler.dto.TransformAutoConfigDto;
 import com.kji.scheduler.dto.TransformAutoConfigRequestDto;
 import com.kji.scheduler.dto.TransformRuleVersionDto;
@@ -52,6 +53,29 @@ public class TransformAutoConfigService {
 		
 		// 2. 자동 가공 규칙 연결 목록을 조회한다.
 		return mapper.findTransformAutoConfigList(externalApiId);
+	}
+	
+	/**
+	 * 가공 규칙에 연결된 사용 중인 External API 목록을 조회한다.
+	 *
+	 * @param transformRuleId 가공 규칙 식별자
+	 * @return 연결된 External API 목록. 연결된 API가 없으면 빈 목록
+	 * @throws IllegalArgumentException 가공 규칙이 올바르지 않은 경우
+	 */
+	@Transactional(readOnly = true)
+	public List<LinkedExternalApiDto> getLinkedExternalApiList(Long transformRuleId) {
+		
+		// 1. 가공 규칙 식별자와 존재 여부를 확인한다.
+		if (transformRuleId == null || transformRuleId < 1) {
+			throw new IllegalArgumentException("가공 규칙 식별자가 올바르지 않습니다.");
+		}
+		
+		if (transformRuleMapper.findTransformRule(transformRuleId) == null) {
+			throw new IllegalArgumentException("가공 규칙을 찾을 수 없습니다. transformRuleId: " + transformRuleId);
+		}
+		
+		// 2. 연결된 External API 목록을 조회한다.
+		return mapper.findLinkedExternalApiList(transformRuleId);
 	}
 	
 	/**

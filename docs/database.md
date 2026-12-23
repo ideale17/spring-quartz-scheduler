@@ -133,7 +133,7 @@ Quartz 데이터 변경은 기존 Scheduler API를 통해 수행한다.
 
 ### 범위 교체 적재
 
-적재 모델의 `LOAD_STRATEGY`는 기본값 `APPEND`(기존처럼 계속 추가)와 `REPLACE_SCOPE`(같은 범위를 다시 적재하면 이전 적재분 교체) 중 하나다. `REPLACE_SCOPE` 모델은 `SCHED_ANALYSIS_MODEL_SCOPE_PARAM`에 범위를 판단할 External API 요청 파라미터 이름(예: `LAWD_CD`, `DEAL_YMD`)을 한 개 이상 등록한다. 이름은 요청 파라미터와 대소문자까지 같아야 한다.
+적재 모델의 `LOAD_STRATEGY`는 기본값 `APPEND`(기존처럼 계속 추가)와 `REPLACE_SCOPE`(같은 범위를 다시 적재하면 이전 적재분 교체) 중 하나다. `REPLACE_SCOPE` 모델은 `SCHED_ANALYSIS_MODEL_SCOPE_PARAM`에 범위를 판단할 External API 요청 파라미터 이름(예: `LAWD_CD`, `DEAL_YMD`)을 한 개 이상 등록한다. 이름은 요청 파라미터와 대소문자까지 같아야 한다. 모델 등록과 수정 화면은 `GET /transform-auto-config/linked-apis`로 가공 규칙에 연결된 API(연결 설정과 API가 모두 사용 중인 것)를 조회하고, 그 API들의 파라미터를 범위 파라미터 후보로 보여준다.
 
 - 적재에 성공하면 원본 요청의 파라미터에서 범위 파라미터 값을 골라 이름순으로 정렬한 JSON 객체(`{"DEAL_YMD":"202401","LAWD_CD":"11110"}`)를 표시용 `SCOPE_KEY`로, 그 SHA-256 16진수 값을 비교용 `SCOPE_HASH`로 저장한다. 같은 범위 판단과 묶음, 인덱스에는 `SCOPE_HASH`만 사용하므로 파라미터 수나 값 길이에 제한이 없고 값에 구분 문자가 있어도 다른 범위와 섞이지 않는다. 함께 이어서 실행(`RESUME`)을 거슬러 올라간 최초 실행 ID인 `SCOPE_CHAIN_ID`를 같은 트랜잭션에 저장한다. 같은 이름의 파라미터가 여러 개면 Query 위치를 우선한다. 범위 파라미터가 요청에 없으면 적재가 실패한다.
 - 처음부터 재실행(`RESTART`)과 다른 External API의 실행은 별도 실행 묶음이다. 따라서 범위가 같으면 API가 달라도 교체 대상이 된다.

@@ -47,6 +47,28 @@ public class TransformAutoConfigController {
 	}
 	
 	/**
+	 * 가공 규칙에 연결된 External API 목록 조회 요청을 처리한다.
+	 *
+	 * @param transformRuleId 가공 규칙 식별자
+	 * @return 연결된 External API 목록 또는 오류 메시지를 담은 HTTP 응답
+	 */
+	@GetMapping("/linked-apis")
+	public ResponseEntity<?> getLinkedExternalApiList(@RequestParam(name = "transformRuleId") Long transformRuleId) {
+		
+		try {
+			
+			// 1. 가공 규칙에 연결된 External API 목록을 조회한다.
+			return ResponseEntity.ok(transformAutoConfigService.getLinkedExternalApiList(transformRuleId));
+			
+		} catch (IllegalArgumentException e) {
+			return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
+			
+		} catch (Exception e) {
+			return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("연결된 External API 목록 조회에 실패했습니다.");
+		}
+	}
+	
+	/**
 	 * External API의 자동 가공 규칙 연결 설정 수정 요청을 처리한다.
 	 *
 	 * @param externalApiId External API 식별자
