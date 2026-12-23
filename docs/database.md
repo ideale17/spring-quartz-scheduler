@@ -248,11 +248,18 @@ Transform 작업 선점은 `TransformTaskMapper.claimPendingTasks()`에서 수�
 
 이 과정은 하나의 원자적 DB 작업으로 처리된다.
 
+### 서버 종료로 멈춘 작업
+
+`InterruptedTaskRecoveryService`가 서버 시작 시 Quartz와 웹 서버보다 먼저 `RUNNING` 작업을 정리한다. 가공과 적재는 `PENDING`으로 되돌리고, External API 실행은 `FAILED`로 종료한다. 가공과 적재는 결과 저장과 성공 표시가 한 트랜잭션이므로 다시 처리해도 중복되지 않는다. 정리에 실패하면 오류 로그를 남기고 서버 시작은 계속한다.
+
+같은 DB를 사용하는 서버가 한 대라는 전제이다. 서버를 여러 대로 늘리면 다른 서버가 처리 중인 작업까지 되돌리므로 이 방식을 바꿔야 한다.
+
 ### 중복 방지
 
 - Transform 수동 작업 등록 시 동일 Raw Data와 규칙 버전의 기존 작업을 조회한다.
 - 예약 가공 작업은 상태 조건이 포함된 부분 UNIQUE 인덱스로 중복 등록을 제한한다.
 - 가공 결과는 작업 ID에 대한 UNIQUE 제약조건을 가진다.
+- External API 재처리는 원본 실행 ID의 부분 UNIQUE 인덱스로 실행당 한 번만 저장한다.
 
 수동 작업의 사전 중복 조회만으로 모든 동시 등록 경쟁 상황이 방지되는 것은 아니다.
 
@@ -269,7 +276,7 @@ Transform 작업 선점은 `TransformTaskMapper.claimPendingTasks()`에서 수�
 - `uq_transform_task_scheduled`: 예약 가공 작업 중복 방지
 - `idx_transform_rule_field_version_sort`: 규칙 버전별 필드 조회
 - `idx_external_api_request_position`: 실행·조합·페이지별 요청 조회
-- `idx_external_api_exec_source`: 재처리 원본 실행 관계 조회
+- `uq_external_api_exec_source`: 재처리 원본 실행 관계 조회 및 같은 실행의 중복 재처리 방지
 
 조회 성능 변경 시 다음을 고려한다.
 

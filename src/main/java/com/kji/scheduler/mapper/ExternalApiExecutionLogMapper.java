@@ -27,6 +27,14 @@ public interface ExternalApiExecutionLogMapper {
 	void updateFinish(ExternalApiExecutionLogDto externalApiExecutionLogDto);
 	
 	/**
+	 * 서버 종료로 RUNNING에 멈춘 External API 실행을 실패 상태로 변경한다.
+	 *
+	 * @param errorMessage 중단 사유
+	 * @return 변경된 행 수
+	 */
+	int markInterruptedExecutionsFailed(@Param("errorMessage") String errorMessage);
+	
+	/**
 	 * 검색 조건과 페이징 정보로 External API 실행 이력과 호출 집계 정보를 조회한다.
 	 *
 	 * @param searchDto External API 실행 이력 검색 조건과 페이징 정보

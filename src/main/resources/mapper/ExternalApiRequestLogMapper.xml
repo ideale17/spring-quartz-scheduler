@@ -83,7 +83,10 @@
 		FETCH FIRST 1 ROW ONLY
 	</select>
 	
-	<!-- 실행에서 마지막으로 요청한 조합과 페이지, 성공 여부를 조회한다. -->
+	<!--
+		실행에서 마지막으로 요청한 조합과 페이지, 성공 여부를 조회한다.
+		원본을 저장한 직후 서버가 종료되면 호출 성공 기록이 없으므로, 원본이 있으면 성공으로 본다.
+	-->
 	<select id="findLastRequest" resultType="com.kji.scheduler.dto.ExternalApiLastRequestDto">
 		SELECT
 			R.COMBINATION_NO,
@@ -94,6 +97,11 @@
 					  FROM SCHED_EXTERNAL_API_CALL_LOG C
 					 WHERE C.REQUEST_ID = R.REQUEST_ID
 					   AND C.STATUS = 'SUCCESS'
+				) THEN 'Y'
+				WHEN EXISTS (
+					SELECT 1
+					  FROM SCHED_COLLECT_RAW_DATA D
+					 WHERE D.REQUEST_ID = R.REQUEST_ID
 				) THEN 'Y'
 				ELSE 'N'
 			END AS SUCCESS_YN

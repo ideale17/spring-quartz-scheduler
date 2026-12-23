@@ -393,8 +393,10 @@ IS '재처리 방식(RESUME, RESTART). 일반 실행 시 NULL';
 COMMENT ON COLUMN sched_external_api_exec_log.source_execution_id
 IS '직접 재처리한 이전 실행 식별자. 일반 실행 시 NULL';
 
-CREATE INDEX idx_external_api_exec_source
-    ON sched_external_api_exec_log (source_execution_id);
+-- 같은 실행은 한 번만 재처리할 수 있다. 동시에 들어온 재처리 요청도 하나만 저장된다.
+CREATE UNIQUE INDEX uq_external_api_exec_source
+    ON sched_external_api_exec_log (source_execution_id)
+    WHERE source_execution_id IS NOT NULL;
 
 
 -- =========================================================

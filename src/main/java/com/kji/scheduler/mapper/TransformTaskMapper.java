@@ -70,4 +70,11 @@ public interface TransformTaskMapper {
 	 */
 	int markFailed(@Param("transformTaskId") Long transformTaskId, @Param("errorMessage") String errorMessage);
 	
+	/**
+	 * 서버 종료로 RUNNING에 멈춘 가공 작업을 대기 상태로 되돌린다.
+	 *
+	 * @return 변경된 행 수
+	 */
+	int resetInterruptedTasks();
+	
 }
