@@ -346,6 +346,15 @@
            AND STATUS = 'RUNNING'
     </update>
     
+    <!-- 서버 종료로 멈춘 적재 작업을 대기 상태로 변경. 시도 횟수는 유지한다. -->
+    <update id="resetInterruptedLoads">
+        UPDATE SCHED_ANALYSIS_LOAD_SOURCE
+           SET STATUS = 'PENDING',
+               STARTED_AT = NULL,
+               UPDATED_AT = CURRENT_TIMESTAMP
+         WHERE STATUS = 'RUNNING'
+    </update>
+    
     <!-- 적재 범위 키를 만들 원본 요청의 파라미터 조회 -->
     <select id="findRequestParams" resultType="com.kji.scheduler.dto.AnalysisLoadRequestParamDto">
         SELECT PARAM_LOCATION,

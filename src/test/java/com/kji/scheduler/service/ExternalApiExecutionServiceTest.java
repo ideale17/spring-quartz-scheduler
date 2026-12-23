@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -27,6 +28,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.HttpServerErrorException;
 
@@ -63,6 +65,7 @@ class ExternalApiExecutionServiceTest {
 	private final ExternalApiExecutionSnapshotMapper snapshotMapper = mock(ExternalApiExecutionSnapshotMapper.class);
 	private final ExternalApiRequestLogService requestLogService = mock(ExternalApiRequestLogService.class);
 	private final ExternalApiCallLogService callLogService = mock(ExternalApiCallLogService.class);
+	private final CollectRawDataService collectRawDataService = mock(CollectRawDataService.class);
 	
 	private ExternalApiExecutionService executionService;
 	private MockRestServiceServer server;
@@ -83,7 +86,7 @@ class ExternalApiExecutionServiceTest {
 				callLogService,
 				new ExternalApiExecutionLogService(executionLogMapper),
 				requestLogService,
-				mock(CollectRawDataService.class),
+				collectRawDataService,
 				new ExternalApiExecutionSnapshotService(snapshotMapper, objectMapper),
 				objectMapper,
 				3000);
@@ -480,6 +483,50 @@ class ExternalApiExecutionServiceTest {
 		assertEquals("이미 재처리한 실행입니다. 가장 최근 재처리 실행에서 다시 시도하세요.", resumeException.getMessage());
 		assertEquals(resumeException.getMessage(), restartException.getMessage());
 		verify(executionLogMapper, never()).insertStart(any());
+	}
+
+	@Test
+	void resumeRejectsConcurrentReprocessRequest() {
+
+		// 1. 사전 확인을 통과한 뒤 다른 요청이 같은 실행을 먼저 재처리한 상황을 준비한다.
+		prepareListSnapshotRun();
+		when(requestLogService.findLastRequest(SOURCE_ID)).thenReturn(lastRequest(3, null, "N"));
+		doThrow(new DuplicateKeyException("uq_external_api_exec_source")).when(executionLogMapper).insertStart(any());
+
+		// 2. 이미 재처리한 실행으로 안내하고 외부 API를 호출하지 않아야 한다.
+		IllegalStateException exception = assertThrows(IllegalStateException.class, () -> executionService.resume(SOURCE_ID));
+
+		assertEquals("이미 재처리한 실행입니다. 가장 최근 재처리 실행에서 다시 시도하세요.", exception.getMessage());
+		server.verify();
+		verifyNoInteractions(callLogService, collectRawDataService);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"{\"resultCode\":\"22\"}", "<html>error</html>", ""})
+	void pagingResponseWithoutTotalCountIsRecordedAsFailure(String errorBody) {
+
+		// 1. 1페이지는 정상이고 2페이지는 HTTP 200으로 오류 본문을 받는 페이징 실행을 준비한다.
+		when(executionLogMapper.findExecutionById(SOURCE_ID)).thenReturn(executionLog(SOURCE_ID, null, "FAILED"));
+		when(snapshotMapper.findSnapshotByExecutionId(SOURCE_ID)).thenReturn(originalSnapshot());
+		when(externalApiService.getExternalApi(10L)).thenReturn(restartTestApi());
+		when(externalApiService.getExternalApiParamList(10L)).thenReturn(List.of());
+
+		server.expect(requestTo(ORIGINAL_URL + "?date=20260314&page=1&size=10"))
+				.andRespond(withSuccess("{\"totalCount\":15}", MediaType.APPLICATION_JSON));
+		server.expect(requestTo(ORIGINAL_URL + "?date=20260314&page=2&size=10"))
+				.andRespond(withSuccess(errorBody, MediaType.APPLICATION_JSON));
+
+		assertThrows(IllegalStateException.class, () -> executionService.restart(SOURCE_ID));
+
+		// 2. 1페이지 원본만 저장하고, 2페이지 호출은 HTTP 상태와 사유를 남기고 실패로 기록해야 한다.
+		server.verify();
+		verify(collectRawDataService, times(1)).insertCollectRawData(any());
+		verify(callLogService, times(1)).markSuccess(any());
+
+		ArgumentCaptor<ExternalApiCallLogDto> callCaptor = ArgumentCaptor.forClass(ExternalApiCallLogDto.class);
+		verify(callLogService).markFailed(callCaptor.capture(), eq("외부 API 응답에서 전체 건수를 확인할 수 없습니다."));
+		assertEquals(200, callCaptor.getValue().getHttpStatus());
+		assertEquals("FAILED", finishedExecution().getStatus());
 	}
 
 	private void prepareListSnapshotRun() {

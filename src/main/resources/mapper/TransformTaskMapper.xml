@@ -141,6 +141,14 @@
 	     WHERE TRANSFORM_TASK_ID = #{transformTaskId}
 	       AND STATUS = 'RUNNING'
 	</update>
-
+	
+	<!-- 서버 종료로 멈춘 가공 작업을 대기 상태로 변경. 시도 횟수는 유지한다. -->
+	<update id="resetInterruptedTasks">
+	    UPDATE SCHED_TRANSFORM_TASK
+	       SET STATUS = 'PENDING',
+	           STARTED_AT = NULL,
+	           UPDATED_AT = CURRENT_TIMESTAMP
+	     WHERE STATUS = 'RUNNING'
+	</update>
 
 </mapper>

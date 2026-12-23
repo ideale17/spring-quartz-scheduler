@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,12 +21,15 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class ExternalApiExecutionLogService {
 	
+	static final String ALREADY_REPROCESSED_MESSAGE = "이미 재처리한 실행입니다. 가장 최근 재처리 실행에서 다시 시도하세요.";
+	
 	private final ExternalApiExecutionLogMapper mapper;
 	
 	/**
 	 * External API 실행 시작 이력을 저장한다.
 	 *
 	 * @param executionLogDto External API 실행 이력 정보
+	 * @throws IllegalStateException 동시에 들어온 다른 요청이 같은 실행을 먼저 재처리한 경우
 	 */
 	@Transactional(propagation = Propagation.REQUIRES_NEW)
 	public void insertStart(ExternalApiExecutionLogDto executionLogDto) {
@@ -35,7 +39,18 @@ public class ExternalApiExecutionLogService {
 		executionLogDto.setStatus("RUNNING");
 		
 		// 2. External API 실행 시작 이력을 저장한다.
-		mapper.insertStart(executionLogDto);
+		try {
+			mapper.insertStart(executionLogDto);
+			
+		} catch (DuplicateKeyException e) {
+			
+			// 3. 재처리 원본의 UNIQUE 인덱스 위반이면 이미 재처리한 실행으로 안내한다.
+			if (executionLogDto.getSourceExecutionId() != null) {
+				throw new IllegalStateException(ALREADY_REPROCESSED_MESSAGE, e);
+			}
+			
+			throw e;
+		}
 	}
 	
 	/**

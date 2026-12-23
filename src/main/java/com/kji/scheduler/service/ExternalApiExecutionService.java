@@ -52,6 +52,7 @@ import com.kji.scheduler.dto.ExternalApiResumePointDto;
 public class ExternalApiExecutionService {
 	
 	private static final Logger log = LoggerFactory.getLogger(ExternalApiExecutionService.class);
+	private static final String TOTAL_COUNT_ERROR_MESSAGE = "외부 API 응답에서 전체 건수를 확인할 수 없습니다.";
 	
 	private final RestTemplate restTemplate;
 	
@@ -250,7 +251,7 @@ public class ExternalApiExecutionService {
 	private void validateNotReprocessed(String sourceExecutionId) {
 		
 		if (externalApiExecutionLogService.isReprocessed(sourceExecutionId)) {
-			throw new IllegalStateException("이미 재처리한 실행입니다. 가장 최근 재처리 실행에서 다시 시도하세요.");
+			throw new IllegalStateException(ExternalApiExecutionLogService.ALREADY_REPROCESSED_MESSAGE);
 		}
 	}
 	
@@ -463,6 +464,7 @@ public class ExternalApiExecutionService {
 					
 					executeRequest(
 							externalApi,
+							null,
 							executionId,
 							fireInstanceId,
 							requestSequence,
@@ -521,6 +523,7 @@ public class ExternalApiExecutionService {
 	 * External API 요청 한 건을 실행하고 실패 시 설정된 정책에 따라 재시도한다.
 	 *
 	 * @param externalApi 호출할 External API 정보
+	 * @param paging 페이징 설정, 페이징 미사용 시 null
 	 * @param executionId External API 실행 식별자
 	 * @param fireInstanceId Quartz 실행 인스턴스 식별자
 	 * @param requestSequence 현재 요청 순번
@@ -534,6 +537,7 @@ public class ExternalApiExecutionService {
 	 */
 	private ResponseEntity<String> executeRequest(
 			ExternalApiDto externalApi,
+			ExternalApiPagingDto paging,
 			String executionId,
 			String fireInstanceId,
 			int requestSequence,
@@ -576,6 +580,7 @@ public class ExternalApiExecutionService {
 				
 				return executeAttempt(
 						externalApi,
+						paging,
 						executionId,
 						fireInstanceId,
 						requestId,
@@ -610,6 +615,7 @@ public class ExternalApiExecutionService {
 	 * External API를 한 번 호출하고 호출 이력과 응답 원본 데이터를 저장한다.
 	 *
 	 * @param externalApi 호출할 External API 정보
+	 * @param paging 페이징 설정, 페이징 미사용 시 null
 	 * @param executionId External API 실행 식별자
 	 * @param fireInstanceId Quartz 실행 인스턴스 식별자
 	 * @param requestId 논리적 HTTP 요청 식별자
@@ -623,6 +629,7 @@ public class ExternalApiExecutionService {
 	 */
 	private ResponseEntity<String> executeAttempt(
 			ExternalApiDto externalApi,
+			ExternalApiPagingDto paging,
 			String executionId,
 			String fireInstanceId,
 			Long requestId,
@@ -652,13 +659,20 @@ public class ExternalApiExecutionService {
 			
 			// 3. External API를 호출한다.
 			ResponseEntity<String> response = callExternalApi(externalApi, headers, queryParams, bodyParams);
+			callLog.setHttpStatus(response.getStatusCode().value());
 			
 			// 4. 리다이렉트 응답은 허용하지 않는다.
 			if (response.getStatusCode().is3xxRedirection()) {
 				throw new IllegalStateException("외부 API 리다이렉트 응답은 허용하지 않습니다.");
 			}
 			
-			// 5. External API 응답 원본 데이터를 구성한다.
+			// 5. 페이징 응답은 전체 건수가 있어야 정상 응답으로 보고 원본을 저장한다.
+			//    HTTP 200으로 온 오류 응답을 성공으로 기록하면 이어서 실행이 이 페이지를 건너뛴다.
+			if (paging != null) {
+				validateTotalCount(response.getBody(), paging.getTotalCountPath());
+			}
+			
+			// 6. External API 응답 원본 데이터를 구성한다.
 			CollectRawDataDto rawData = new CollectRawDataDto();
 			rawData.setRequestId(requestId);
 			rawData.setExecutionId(executionId);
@@ -670,18 +684,17 @@ public class ExternalApiExecutionService {
 				rawData.setContentType(response.getHeaders().getContentType().toString());
 			}
 			
-			// 6. External API 응답 원본과 자동 가공 등록 요청을 저장하고 가공 작업 등록을 시도한다.
+			// 7. External API 응답 원본과 자동 가공 등록 요청을 저장하고 가공 작업 등록을 시도한다.
 			collectRawDataService.insertCollectRawData(rawData);
 			
-			// 7. External API 호출 성공 정보를 저장한다.
+			// 8. External API 호출 성공 정보를 저장한다.
 			long runMillis = (System.nanoTime() - startTime) / 1_000_000;
 			
-			callLog.setHttpStatus(response.getStatusCode().value());
 			callLog.setRunMillis(runMillis);
 			
 			externalApiCallLogService.markSuccess(callLog);
 			
-			// 8. External API 호출 결과를 기록한다.
+			// 9. External API 호출 결과를 기록한다.
 			log.info(
 					"External API 호출 완료. externalApiId: {}, apiName: {}, requestSequence: {}, attemptNo: {}, statusCode: {}, runMillis: {}",
 					externalApi.getExternalApiId(),
@@ -696,7 +709,7 @@ public class ExternalApiExecutionService {
 			
 		} catch (RestClientResponseException e) {
 			
-			// 9. HTTP 오류 응답 정보를 저장한다.
+			// 10. HTTP 오류 응답 정보를 저장한다.
 			long runMillis = (System.nanoTime() - startTime) / 1_000_000;
 			String errorMessage = buildHttpErrorMessage(e);
 			
@@ -719,7 +732,7 @@ public class ExternalApiExecutionService {
 			
 		} catch (ResourceAccessException e) {
 			
-			// 10. External API 통신 오류 정보를 저장한다.
+			// 11. External API 통신 오류 정보를 저장한다.
 			long runMillis = (System.nanoTime() - startTime) / 1_000_000;
 			String errorMessage = buildResourceAccessErrorMessage(e);
 			
@@ -739,7 +752,7 @@ public class ExternalApiExecutionService {
 			
 		} catch (Exception e) {
 			
-			// 11. External API 호출 중 발생한 오류 정보를 저장한다.
+			// 12. External API 호출 중 발생한 오류 정보를 저장한다.
 			long runMillis = (System.nanoTime() - startTime) / 1_000_000;
 			String errorMessage = buildErrorMessage(e);
 			
@@ -812,6 +825,7 @@ public class ExternalApiExecutionService {
 			// 7. 현재 페이지의 External API를 호출한다.
 			ResponseEntity<String> response = executeRequest(
 					externalApi,
+					paging,
 					executionId,
 					fireInstanceId,
 					requestSequence,
@@ -894,6 +908,23 @@ public class ExternalApiExecutionService {
 				throw new IllegalStateException("지원하지 않는 페이지 크기 파라미터 위치입니다. location: " + paging.getSizeParamLocation());
 		}
 		
+	}
+	
+	/**
+	 * 응답에서 전체 데이터 건수를 읽을 수 있는지 확인한다.
+	 *
+	 * @param responseBody External API 응답 본문
+	 * @param totalCountPath 점(.)으로 구분된 전체 건수 조회 경로
+	 * @throws IllegalStateException 전체 건수를 읽을 수 없는 경우
+	 */
+	private void validateTotalCount(String responseBody, String totalCountPath) {
+		
+		try {
+			extractTotalCount(responseBody, totalCountPath);
+			
+		} catch (IllegalStateException e) {
+			throw new IllegalStateException(TOTAL_COUNT_ERROR_MESSAGE, e);
+		}
 	}
 	
 	/**
@@ -1239,7 +1270,7 @@ public class ExternalApiExecutionService {
 	 * 일반 오류의 저장용 메시지를 생성한다.
 	 *
 	 * @param e External API 호출 중 발생한 일반 예외
-	 * @return 리다이렉트 차단 메시지 또는 예외 유형을 포함한 저장용 오류 메시지
+	 * @return 리다이렉트 차단, 전체 건수 확인 실패 메시지 또는 예외 유형을 포함한 저장용 오류 메시지
 	 */
 	private String buildErrorMessage(Exception e) {
 		
@@ -1249,7 +1280,12 @@ public class ExternalApiExecutionService {
 			return "외부 API 리다이렉트 응답은 허용하지 않습니다.";
 		}
 		
-		// 2. 그 외 예외는 원본 메시지를 저장하지 않는다.
+		// 2. 전체 건수를 읽을 수 없는 응답을 구분한다.
+		if (e instanceof IllegalStateException && TOTAL_COUNT_ERROR_MESSAGE.equals(e.getMessage())) {
+			return TOTAL_COUNT_ERROR_MESSAGE;
+		}
+		
+		// 3. 그 외 예외는 원본 메시지를 저장하지 않는다.
 		return "외부 API 처리 오류 (" + e.getClass().getSimpleName() + ")";
 	}
 	

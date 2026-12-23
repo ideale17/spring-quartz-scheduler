@@ -159,6 +159,13 @@ public interface AnalysisLoadMapper {
 			@Param("errorMessage") String errorMessage);
 	
 	/**
+	 * 서버 종료로 RUNNING에 멈춘 적재 작업을 대기 상태로 되돌린다.
+	 *
+	 * @return 변경된 행 수
+	 */
+	int resetInterruptedLoads();
+	
+	/**
 	 * 원본 데이터를 받은 API 요청의 파라미터를 조회한다.
 	 */
 	List<AnalysisLoadRequestParamDto> findRequestParams(@Param("requestId") Long requestId);
