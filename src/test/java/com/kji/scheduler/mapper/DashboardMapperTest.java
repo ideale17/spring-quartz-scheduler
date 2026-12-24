@@ -21,6 +21,7 @@ import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.kji.scheduler.dto.DashboardFailureSummaryDto;
 import com.kji.scheduler.dto.DashboardPipelineSummaryDto;
 import com.kji.scheduler.dto.JobInfoDto;
 
@@ -138,6 +139,74 @@ class DashboardMapperTest {
 			assertThat(retried.getPendingLoadCount()).isEqualTo(2);
 			assertThat(retried.getLoadFailedCount()).isZero();
 			assertThat(retried.getLoadCreatedCount()).isEqualTo(2);
+		}
+	}
+
+	@Test
+	void summarizesFailuresByStageWithinQueriedRange() throws Exception {
+		try (SqlSession session = sessionFactory.openSession()) {
+			try (Statement statement = session.getConnection().createStatement()) {
+				statement.execute("""
+						CREATE TABLE SCHED_EXTERNAL_API (
+						    EXTERNAL_API_ID BIGINT PRIMARY KEY, API_NAME VARCHAR(100)
+						);
+						CREATE TABLE SCHED_EXTERNAL_API_EXEC_LOG (
+						    EXECUTION_ID VARCHAR(36), EXTERNAL_API_ID BIGINT, STATUS VARCHAR(20),
+						    FINISHED_AT TIMESTAMP, ERROR_MESSAGE VARCHAR(2000)
+						);
+						CREATE TABLE SCHED_TRANSFORM_TASK (
+						    TRANSFORM_TASK_ID BIGINT PRIMARY KEY, STATUS VARCHAR(20), FINISHED_AT TIMESTAMP,
+						    ERROR_MESSAGE VARCHAR(2000)
+						);
+						CREATE TABLE SCHED_ANALYSIS_LOAD_SOURCE (
+						    ANALYSIS_LOAD_SOURCE_ID BIGINT PRIMARY KEY, STATUS VARCHAR(20), FINISHED_AT TIMESTAMP,
+						    ERROR_MESSAGE VARCHAR(2000)
+						);
+						CREATE TABLE SCHED_AUTO_TASK_REGISTRATION (
+						    REGISTRATION_ID BIGINT PRIMARY KEY, REGISTRATION_TYPE VARCHAR(20), STATUS VARCHAR(20),
+						    UPDATED_AT TIMESTAMP, ERROR_MESSAGE VARCHAR(2000)
+						);
+						INSERT INTO SCHED_EXTERNAL_API VALUES (1, '아파트매매_서울'), (2, '아파트매매_경기');
+						INSERT INTO SCHED_EXTERNAL_API_EXEC_LOG VALUES
+						    ('a', 1, 'FAILED', '2026-11-30 00:05:00', 'HTTP 500'),
+						    ('b', 2, 'FAILED', '2026-11-30 00:20:00', 'HTTP 429'),
+						    ('c', 1, 'FAILED', '2026-11-30 00:30:00', '조회 끝 시각이라 제외'),
+						    ('d', 1, 'SUCCESS', '2026-11-30 00:25:00', NULL);
+						INSERT INTO SCHED_TRANSFORM_TASK VALUES
+						    (1, 'FAILED', '2026-11-29 23:59:59', '조회 시작 전이라 제외'),
+						    (2, 'FAILED', '2026-11-30 00:10:00', '반복 경로 없음'),
+						    (3, 'FAILED', '2026-11-30 00:10:00', '같은 시각이면 식별자가 큰 건'),
+						    (4, 'PENDING', NULL, NULL);
+						INSERT INTO SCHED_ANALYSIS_LOAD_SOURCE VALUES
+						    (1, 'SUCCESS', '2026-11-30 00:10:00', NULL);
+						INSERT INTO SCHED_AUTO_TASK_REGISTRATION VALUES
+						    (1, 'TRANSFORM', 'FAILED', '2026-11-30 00:01:00', '가공 규칙 없음'),
+						    (2, 'LOAD', 'FAILED', '2026-11-30 00:02:00', '모델 없음'),
+						    (3, 'LOAD', 'FAILED', '2026-11-30 00:03:00', '모델 버전 없음'),
+						    (4, 'LOAD', 'PENDING', '2026-11-30 00:04:00', NULL);
+						""");
+			}
+
+			List<DashboardFailureSummaryDto> failures = session.getMapper(DashboardMapper.class)
+					.findFailureSummary(QUERIED_AT.minusMinutes(30), QUERIED_AT);
+
+			assertThat(failures).extracting(DashboardFailureSummaryDto::getStage)
+					.containsExactly("COLLECT", "TRANSFORM", "AUTO_TRANSFORM", "AUTO_LOAD");
+			assertThat(failures.get(0)).satisfies(collect -> {
+				assertThat(collect.getFailedCount()).isEqualTo(2);
+				assertThat(collect.getLatestErrorMessage()).isEqualTo("HTTP 429");
+				assertThat(collect.getLatestTargetName()).isEqualTo("아파트매매_경기");
+			});
+			assertThat(failures.get(1)).satisfies(transform -> {
+				assertThat(transform.getFailedCount()).isEqualTo(2);
+				assertThat(transform.getLatestErrorMessage()).isEqualTo("같은 시각이면 식별자가 큰 건");
+				assertThat(transform.getLatestTargetName()).isNull();
+			});
+			assertThat(failures.get(2).getFailedCount()).isEqualTo(1);
+			assertThat(failures.get(3)).satisfies(load -> {
+				assertThat(load.getFailedCount()).isEqualTo(2);
+				assertThat(load.getLatestErrorMessage()).isEqualTo("모델 버전 없음");
+			});
 		}
 	}
 

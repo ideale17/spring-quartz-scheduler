@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import com.kji.scheduler.dto.DashboardExecutionSummaryDto;
+import com.kji.scheduler.dto.DashboardFailureSummaryDto;
 import com.kji.scheduler.dto.DashboardJobStatusDto;
 import com.kji.scheduler.dto.DashboardPipelineSummaryDto;
 import com.kji.scheduler.dto.JobInfoDto;
@@ -43,6 +44,18 @@ public interface DashboardMapper {
 	 */
 	DashboardPipelineSummaryDto findPipelineSummary(
 			@Param("externalApiId") Long externalApiId,
+			@Param("startDateTime") LocalDateTime startDateTime,
+			@Param("endDateTime") LocalDateTime endDateTime);
+	
+	/**
+	 * 지정한 시간 범위에 실패로 끝난 수집, 가공, 적재, 자동 등록 건수를 단계별로 조회한다.
+	 * 실패가 없는 단계는 결과에 포함하지 않는다.
+	 *
+	 * @param startDateTime 조회 시작 시각(포함)
+	 * @param endDateTime 조회 종료 시각(미포함)
+	 * @return 단계별 실패 건수와 가장 최근 실패의 오류 메시지
+	 */
+	List<DashboardFailureSummaryDto> findFailureSummary(
 			@Param("startDateTime") LocalDateTime startDateTime,
 			@Param("endDateTime") LocalDateTime endDateTime);
 	

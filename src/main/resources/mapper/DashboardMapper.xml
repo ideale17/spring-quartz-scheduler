@@ -103,6 +103,59 @@
 		  ) R
 	</select>
 	
+	<!-- 조회 기간에 실패로 끝난 처리 건수를 단계별로 집계하고 가장 최근 실패의 오류 메시지를 함께 조회 -->
+	<select id="findFailureSummary" resultType="com.kji.scheduler.dto.DashboardFailureSummaryDto">
+		SELECT STAGE, FAILED_COUNT, LATEST_ERROR_MESSAGE, LATEST_TARGET_NAME
+		  FROM (
+		       SELECT 1 AS STAGE_ORDER, 'COLLECT' AS STAGE,
+		              COUNT(*) OVER () AS FAILED_COUNT,
+		              E.ERROR_MESSAGE AS LATEST_ERROR_MESSAGE,
+		              A.API_NAME AS LATEST_TARGET_NAME,
+		              ROW_NUMBER() OVER (ORDER BY E.FINISHED_AT DESC, E.EXECUTION_ID DESC) AS ROW_NO
+		         FROM SCHED_EXTERNAL_API_EXEC_LOG E
+		         LEFT JOIN SCHED_EXTERNAL_API A ON A.EXTERNAL_API_ID = E.EXTERNAL_API_ID
+		        WHERE E.STATUS = 'FAILED'
+		          AND E.FINISHED_AT <![CDATA[ >= ]]> #{startDateTime}
+		          AND E.FINISHED_AT <![CDATA[ < ]]> #{endDateTime}
+		       UNION ALL
+		       SELECT 2 AS STAGE_ORDER, 'TRANSFORM' AS STAGE,
+		              COUNT(*) OVER () AS FAILED_COUNT,
+		              T.ERROR_MESSAGE AS LATEST_ERROR_MESSAGE,
+		              NULL AS LATEST_TARGET_NAME,
+		              ROW_NUMBER() OVER (ORDER BY T.FINISHED_AT DESC, T.TRANSFORM_TASK_ID DESC) AS ROW_NO
+		         FROM SCHED_TRANSFORM_TASK T
+		        WHERE T.STATUS = 'FAILED'
+		          AND T.FINISHED_AT <![CDATA[ >= ]]> #{startDateTime}
+		          AND T.FINISHED_AT <![CDATA[ < ]]> #{endDateTime}
+		       UNION ALL
+		       SELECT 3 AS STAGE_ORDER, 'LOAD' AS STAGE,
+		              COUNT(*) OVER () AS FAILED_COUNT,
+		              L.ERROR_MESSAGE AS LATEST_ERROR_MESSAGE,
+		              NULL AS LATEST_TARGET_NAME,
+		              ROW_NUMBER() OVER (ORDER BY L.FINISHED_AT DESC, L.ANALYSIS_LOAD_SOURCE_ID DESC) AS ROW_NO
+		         FROM SCHED_ANALYSIS_LOAD_SOURCE L
+		        WHERE L.STATUS = 'FAILED'
+		          AND L.FINISHED_AT <![CDATA[ >= ]]> #{startDateTime}
+		          AND L.FINISHED_AT <![CDATA[ < ]]> #{endDateTime}
+		       UNION ALL
+		       SELECT CASE WHEN R.REGISTRATION_TYPE = 'TRANSFORM' THEN 4 ELSE 5 END AS STAGE_ORDER,
+		              'AUTO_' || R.REGISTRATION_TYPE AS STAGE,
+		              COUNT(*) OVER (PARTITION BY R.REGISTRATION_TYPE) AS FAILED_COUNT,
+		              R.ERROR_MESSAGE AS LATEST_ERROR_MESSAGE,
+		              NULL AS LATEST_TARGET_NAME,
+		              ROW_NUMBER() OVER (
+		                  PARTITION BY R.REGISTRATION_TYPE
+		                  ORDER BY R.UPDATED_AT DESC, R.REGISTRATION_ID DESC
+		              ) AS ROW_NO
+		         FROM SCHED_AUTO_TASK_REGISTRATION R
+		        WHERE R.STATUS = 'FAILED'
+		          AND R.UPDATED_AT <![CDATA[ >= ]]> #{startDateTime}
+		          AND R.UPDATED_AT <![CDATA[ < ]]> #{endDateTime}
+		  ) F
+		 WHERE ROW_NO = 1
+		 ORDER BY STAGE_ORDER
+	</select>
+	
 	<!-- 선택된 Job별 최신 실행 이력 조회 -->
 	<select id="findLatestJobExecutions" resultType="com.kji.scheduler.dto.DashboardJobStatusDto">
 		SELECT JOB_NAME, JOB_GROUP, ACTUAL_FIRE_TIME AS LAST_FIRE_TIME, STATUS AS LAST_EXECUTION_STATUS
