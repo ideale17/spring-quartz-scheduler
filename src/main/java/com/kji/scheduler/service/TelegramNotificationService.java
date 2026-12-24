@@ -2,6 +2,7 @@ package com.kji.scheduler.service;
 
 import java.text.NumberFormat;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -11,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -48,13 +50,18 @@ public class TelegramNotificationService {
 	private final TelegramClient telegramClient;
 	private final DashboardMapper dashboardMapper;
 	private final Clock clock;
+	private final long quietPeriodMillis;
 
 	// 다음 실패 확인의 시작 시각(서버 시간대). 서버를 시작한 시각부터 확인한다.
 	private LocalDateTime lastCheckedAt;
 
+	// 마지막으로 실패 알림을 보낸 시각(서버 시간대). 이후 쉬는 시간 동안은 확인하지 않는다.
+	private LocalDateTime lastSentAt;
+
 	@Autowired
-	public TelegramNotificationService(TelegramClient telegramClient, DashboardMapper dashboardMapper) {
-		this(telegramClient, dashboardMapper, Clock.systemDefaultZone());
+	public TelegramNotificationService(TelegramClient telegramClient, DashboardMapper dashboardMapper,
+			@Value("${app.telegram.failure-quiet-period:600000}") long quietPeriodMillis) {
+		this(telegramClient, dashboardMapper, quietPeriodMillis, Clock.systemDefaultZone());
 	}
 
 	/**
@@ -62,17 +69,21 @@ public class TelegramNotificationService {
 	 *
 	 * @param telegramClient 텔레그램 메시지 전송 클라이언트
 	 * @param dashboardMapper 실패와 처리 현황 조회 Mapper
+	 * @param quietPeriodMillis 실패 알림을 보낸 뒤 확인을 쉬는 시간(밀리초)
 	 * @param clock 현재 시각과 서버 시간대
 	 */
-	TelegramNotificationService(TelegramClient telegramClient, DashboardMapper dashboardMapper, Clock clock) {
+	TelegramNotificationService(TelegramClient telegramClient, DashboardMapper dashboardMapper,
+			long quietPeriodMillis, Clock clock) {
 		this.telegramClient = telegramClient;
 		this.dashboardMapper = dashboardMapper;
+		this.quietPeriodMillis = quietPeriodMillis;
 		this.clock = clock;
 		this.lastCheckedAt = LocalDateTime.now(clock);
 	}
 
 	/**
 	 * 지난 확인 이후 실패로 끝난 처리를 단계별로 묶어 한 메시지로 보낸다.
+	 * 알림을 보낸 뒤 쉬는 시간 동안은 확인하지 않고, 쉬는 시간이 끝나면 그동안 쌓인 실패를 한 번에 보낸다.
 	 * 조회에 실패하면 다음 확인에서 같은 구간부터 다시 조회하고, 전송에 실패한 알림은 다시 보내지 않는다.
 	 */
 	@Scheduled(
@@ -83,13 +94,18 @@ public class TelegramNotificationService {
 		// 1. 알림 설정이 없으면 조회하지 않는다.
 		if (!telegramClient.isConfigured()) return;
 
-		// 2. 지난 확인 시각부터 커밋 지연을 뺀 현재 시각까지를 확인 구간으로 정한다.
+		// 2. 최근에 알림을 보냈으면 쉬는 시간이 끝날 때까지 확인하지 않는다. 확인 시작 시각은 그대로 두어 실패가 빠지지 않는다.
+		LocalDateTime now = LocalDateTime.now(clock);
+
+		if (lastSentAt != null && now.isBefore(lastSentAt.plus(Duration.ofMillis(quietPeriodMillis)))) return;
+
+		// 3. 지난 확인 시각부터 커밋 지연을 뺀 현재 시각까지를 확인 구간으로 정한다.
 		LocalDateTime from = lastCheckedAt;
-		LocalDateTime to = LocalDateTime.now(clock).minusSeconds(CHECK_LAG_SECONDS);
+		LocalDateTime to = now.minusSeconds(CHECK_LAG_SECONDS);
 
 		if (!to.isAfter(from)) return;
 
-		// 3. 구간의 실패를 단계별로 조회한다.
+		// 4. 구간의 실패를 단계별로 조회한다.
 		List<DashboardFailureSummaryDto> failures;
 
 		try {
@@ -99,13 +115,14 @@ public class TelegramNotificationService {
 			return;
 		}
 
-		// 4. 조회한 구간은 다시 확인하지 않는다.
+		// 5. 조회한 구간은 다시 확인하지 않는다.
 		lastCheckedAt = to;
 
-		// 5. 실패가 있을 때만 알림을 보낸다.
+		// 6. 실패가 있을 때만 알림을 보내고, 보낸 시각부터 쉬는 시간을 시작한다.
 		if (failures == null || failures.isEmpty()) return;
 
 		telegramClient.sendMessage(buildFailureMessage(failures, from, to));
+		lastSentAt = now;
 	}
 
 	/**

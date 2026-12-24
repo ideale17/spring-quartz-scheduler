@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -31,6 +32,7 @@ class TelegramNotificationServiceTest {
 	// 서버는 UTC, 2026-12-23 23:00 UTC = 한국 시간 12/24 08:00
 	private static final Instant STARTED_AT = Instant.parse("2026-12-23T23:00:00Z");
 	private static final ZoneId SERVER_ZONE = ZoneOffset.UTC;
+	private static final long QUIET_PERIOD_MILLIS = 600000L;
 
 	private TelegramClient telegramClient;
 	private DashboardMapper dashboardMapper;
@@ -43,7 +45,7 @@ class TelegramNotificationServiceTest {
 		dashboardMapper = mock(DashboardMapper.class);
 		when(telegramClient.isConfigured()).thenReturn(true);
 		clock = new MutableClock(STARTED_AT, SERVER_ZONE);
-		service = new TelegramNotificationService(telegramClient, dashboardMapper, clock);
+		service = new TelegramNotificationService(telegramClient, dashboardMapper, QUIET_PERIOD_MILLIS, clock);
 	}
 
 	@Test
@@ -103,6 +105,40 @@ class TelegramNotificationServiceTest {
 				[스케줄러] 실패 알림 (12/24 08:00 ~ 12/24 08:01)
 				수집 실패 1건: 아파트매매_서울 - HTTP 429 Too Many Requests
 				가공 실패 12건: 반복 경로에 해당하는 XML 데이터가 없습니다. 외""");
+	}
+
+	@Test
+	void sendsFirstFailureAtOnceAndBatchesFollowingFailuresForQuietPeriod() {
+		LocalDateTime startedAt = LocalDateTime.ofInstant(STARTED_AT, SERVER_ZONE);
+		List<DashboardFailureSummaryDto> failures = List.of(failure("TRANSFORM", 3, "가공 오류", null));
+		when(dashboardMapper.findFailureSummary(any(), any())).thenReturn(failures, failures, List.of(), failures);
+
+		// 1. 첫 실패는 바로 보낸다.
+		clock.plusSeconds(60);
+		service.checkFailures();
+
+		// 2. 보낸 뒤 10분 동안은 조회하지 않는다.
+		for (int minute = 2; minute <= 10; minute++) {
+			clock.plusSeconds(60);
+			service.checkFailures();
+		}
+
+		// 3. 10분이 지나면 쉬는 동안의 실패를 한 구간으로 묶어 보낸다.
+		clock.plusSeconds(60);
+		service.checkFailures();
+
+		// 4. 다음 10분 뒤 실패가 없으면 보내지 않고, 그 다음 실패는 바로 보낸다.
+		clock.plusSeconds(600);
+		service.checkFailures();
+		clock.plusSeconds(60);
+		service.checkFailures();
+
+		verify(dashboardMapper).findFailureSummary(startedAt, startedAt.plusSeconds(50));
+		verify(dashboardMapper).findFailureSummary(startedAt.plusSeconds(50), startedAt.plusSeconds(650));
+		verify(dashboardMapper).findFailureSummary(startedAt.plusSeconds(650), startedAt.plusSeconds(1250));
+		verify(dashboardMapper).findFailureSummary(startedAt.plusSeconds(1250), startedAt.plusSeconds(1310));
+		verify(dashboardMapper, times(4)).findFailureSummary(any(), any());
+		verify(telegramClient, times(3)).sendMessage(anyString());
 	}
 
 	@Test
