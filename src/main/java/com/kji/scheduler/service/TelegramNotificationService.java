@@ -40,7 +40,7 @@ public class TelegramNotificationService {
 	private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("MM/dd HH:mm");
 	private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("MM/dd");
 
-	private static final Map<String, String> STAGE_NAMES = Map.of(
+	static final Map<String, String> STAGE_NAMES = Map.of(
 			"COLLECT", "수집",
 			"TRANSFORM", "가공",
 			"LOAD", "적재",
@@ -51,6 +51,7 @@ public class TelegramNotificationService {
 	private final DashboardMapper dashboardMapper;
 	private final Clock clock;
 	private final long quietPeriodMillis;
+	private final boolean failureAlertEnabled;
 
 	// 다음 실패 확인의 시작 시각(서버 시간대). 서버를 시작한 시각부터 확인한다.
 	private LocalDateTime lastCheckedAt;
@@ -60,8 +61,9 @@ public class TelegramNotificationService {
 
 	@Autowired
 	public TelegramNotificationService(TelegramClient telegramClient, DashboardMapper dashboardMapper,
+			@Value("${app.telegram.failure-alert-enabled:true}") boolean failureAlertEnabled,
 			@Value("${app.telegram.failure-quiet-period:600000}") long quietPeriodMillis) {
-		this(telegramClient, dashboardMapper, quietPeriodMillis, Clock.systemDefaultZone());
+		this(telegramClient, dashboardMapper, failureAlertEnabled, quietPeriodMillis, Clock.systemDefaultZone());
 	}
 
 	/**
@@ -69,13 +71,15 @@ public class TelegramNotificationService {
 	 *
 	 * @param telegramClient 텔레그램 메시지 전송 클라이언트
 	 * @param dashboardMapper 실패와 처리 현황 조회 Mapper
+	 * @param failureAlertEnabled 실패 알림 사용 여부. 꺼도 하루 요약과 명령 응답은 동작한다.
 	 * @param quietPeriodMillis 실패 알림을 보낸 뒤 확인을 쉬는 시간(밀리초)
 	 * @param clock 현재 시각과 서버 시간대
 	 */
 	TelegramNotificationService(TelegramClient telegramClient, DashboardMapper dashboardMapper,
-			long quietPeriodMillis, Clock clock) {
+			boolean failureAlertEnabled, long quietPeriodMillis, Clock clock) {
 		this.telegramClient = telegramClient;
 		this.dashboardMapper = dashboardMapper;
+		this.failureAlertEnabled = failureAlertEnabled;
 		this.quietPeriodMillis = quietPeriodMillis;
 		this.clock = clock;
 		this.lastCheckedAt = LocalDateTime.now(clock);
@@ -91,8 +95,8 @@ public class TelegramNotificationService {
 			fixedDelayString = "${app.telegram.failure-check-interval:60000}")
 	public void checkFailures() {
 
-		// 1. 알림 설정이 없으면 조회하지 않는다.
-		if (!telegramClient.isConfigured()) return;
+		// 1. 알림 설정이 없거나 실패 알림을 껐으면 조회하지 않는다.
+		if (!failureAlertEnabled || !telegramClient.isConfigured()) return;
 
 		// 2. 최근에 알림을 보냈으면 쉬는 시간이 끝날 때까지 확인하지 않는다. 확인 시작 시각은 그대로 두어 실패가 빠지지 않는다.
 		LocalDateTime now = LocalDateTime.now(clock);
@@ -143,7 +147,8 @@ public class TelegramNotificationService {
 		// 3. 대시보드와 같은 쿼리로 전체 API의 처리 실적을 조회해 보낸다.
 		try {
 			DashboardPipelineSummaryDto summary = dashboardMapper.findPipelineSummary(null, start, end);
-			telegramClient.sendMessage(buildDailySummaryMessage(summaryDate, summary));
+			telegramClient.sendMessage(buildSummaryMessage(
+					"[스케줄러] " + DATE_FORMAT.format(summaryDate) + " 처리 요약", summary));
 		} catch (Exception e) {
 			log.warn("텔레그램 하루 요약 조회 실패. summaryDate: {}", summaryDate, e);
 		}
@@ -189,16 +194,17 @@ public class TelegramNotificationService {
 	}
 
 	/**
-	 * 하루 처리 실적을 요약 메시지로 만든다. 대기 건수는 보내는 시점의 값이다.
+	 * 단계별 처리 실적을 요약 메시지로 만든다. 하루 요약과 /status 명령이 같은 문구를 쓴다.
+	 * 대기 건수는 보내는 시점의 값이다.
 	 *
-	 * @param summaryDate 요약한 날짜(한국 시간)
+	 * @param title 메시지 첫 줄
 	 * @param summary 단계별 처리 실적
 	 * @return 텔레그램으로 보낼 메시지
 	 */
-	String buildDailySummaryMessage(LocalDate summaryDate, DashboardPipelineSummaryDto summary) {
+	static String buildSummaryMessage(String title, DashboardPipelineSummaryDto summary) {
 
 		StringBuilder message = new StringBuilder()
-				.append("[스케줄러] ").append(DATE_FORMAT.format(summaryDate)).append(" 처리 요약")
+				.append(title)
 				.append("\n수집: 실행 ").append(formatCount(summary.getApiExecutionCount()))
 				.append(", 성공 ").append(formatCount(summary.getApiSuccessCount()))
 				.append(", 실패 ").append(formatCount(summary.getApiFailedCount()))
@@ -232,17 +238,26 @@ public class TelegramNotificationService {
 
 	// 긴 오류 메시지는 한 줄로 줄이고 최대 길이까지만 남긴다.
 	private String shorten(String errorMessage) {
+		return shorten(errorMessage, MAX_ERROR_MESSAGE_LENGTH);
+	}
+
+	/**
+	 * 오류 메시지를 한 줄로 줄이고 최대 길이까지만 남긴다.
+	 *
+	 * @param errorMessage 원본 오류 메시지
+	 * @param maxLength 남길 최대 길이
+	 * @return 메시지에 표시할 오류 문구
+	 */
+	static String shorten(String errorMessage, int maxLength) {
 
 		if (errorMessage == null || errorMessage.isBlank()) return "(오류 메시지 없음)";
 
 		String oneLine = errorMessage.replaceAll("\\s+", " ").trim();
 
-		return oneLine.length() <= MAX_ERROR_MESSAGE_LENGTH
-				? oneLine
-				: oneLine.substring(0, MAX_ERROR_MESSAGE_LENGTH) + "...";
+		return oneLine.length() <= maxLength ? oneLine : oneLine.substring(0, maxLength) + "...";
 	}
 
-	private String formatCount(long count) {
+	static String formatCount(long count) {
 		return NumberFormat.getIntegerInstance(Locale.KOREA).format(count);
 	}
 

@@ -1,6 +1,7 @@
 package com.kji.scheduler.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -134,6 +135,60 @@ class TelegramClientTest {
 
 		assertThat(truncated.length()).isLessThanOrEqualTo(TelegramClient.MAX_TEXT_LENGTH);
 		assertThat(Character.isHighSurrogate(truncated.charAt(truncated.indexOf('\n') - 1))).isFalse();
+	}
+
+	@Test
+	void requestsNewMessagesWithOffsetAndLongPollingTimeout() throws Exception {
+		mockResponses(response(200, "{\"ok\":true,\"result\":[{\"update_id\":7}]}"));
+
+		JsonNode updates = telegramClient.getUpdates(7L, 25);
+
+		assertThat(updates).hasSize(1);
+		HttpRequest request = captureRequests(1).get(0);
+		assertThat(request.uri().toString()).isEqualTo("https://api.telegram.org/bottest-token/getUpdates");
+		assertThat(request.timeout()).hasValue(java.time.Duration.ofSeconds(35));
+		JsonNode body = objectMapper.readTree(readBody(request));
+		assertThat(body.path("offset").asLong()).isEqualTo(7L);
+		assertThat(body.path("timeout").asInt()).isEqualTo(25);
+		assertThat(body.path("allowed_updates").get(0).asText()).isEqualTo("message");
+	}
+
+	@Test
+	void omitsOffsetOnFirstRequest() throws Exception {
+		mockResponses(response(200, "{\"ok\":true,\"result\":[]}"));
+
+		assertThat(telegramClient.getUpdates(null, 25)).isEmpty();
+
+		assertThat(objectMapper.readTree(readBody(captureRequests(1).get(0))).has("offset")).isFalse();
+	}
+
+	@Test
+	void reportsConflictWithoutExposingToken() throws Exception {
+		mockResponses(response(409,
+				"{\"ok\":false,\"description\":\"Conflict: terminated by other getUpdates request\"}"));
+
+		assertThatThrownBy(() -> telegramClient.getUpdates(null, 25))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("409")
+				.hasMessageContaining("terminated by other getUpdates request")
+				.hasMessageNotContaining("test-token");
+	}
+
+	@Test
+	void reportsConnectionErrorWithoutExposingToken() throws Exception {
+		when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+				.thenThrow(new IOException("https://api.telegram.org/bottest-token/getUpdates"));
+
+		assertThatThrownBy(() -> telegramClient.getUpdates(null, 25))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageNotContaining("test-token");
+	}
+
+	@Test
+	void allowsOnlyConfiguredChat() {
+		assertThat(telegramClient.isAllowedChat("12345")).isTrue();
+		assertThat(telegramClient.isAllowedChat("99999")).isFalse();
+		assertThat(createClient(true, "test-token", "").isAllowedChat("")).isFalse();
 	}
 
 	private TelegramClient createClient(boolean enabled, String botToken, String chatId) {

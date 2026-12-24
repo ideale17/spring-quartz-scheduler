@@ -45,7 +45,7 @@ class TelegramNotificationServiceTest {
 		dashboardMapper = mock(DashboardMapper.class);
 		when(telegramClient.isConfigured()).thenReturn(true);
 		clock = new MutableClock(STARTED_AT, SERVER_ZONE);
-		service = new TelegramNotificationService(telegramClient, dashboardMapper, QUIET_PERIOD_MILLIS, clock);
+		service = new TelegramNotificationService(telegramClient, dashboardMapper, true, QUIET_PERIOD_MILLIS, clock);
 	}
 
 	@Test
@@ -57,6 +57,20 @@ class TelegramNotificationServiceTest {
 		service.sendDailySummary();
 
 		verifyNoInteractions(dashboardMapper);
+	}
+
+	@Test
+	void skipsOnlyFailureAlertWhenItIsTurnedOff() {
+		TelegramNotificationService summaryOnly =
+				new TelegramNotificationService(telegramClient, dashboardMapper, false, QUIET_PERIOD_MILLIS, clock);
+		when(dashboardMapper.findPipelineSummary(isNull(), any(), any())).thenReturn(new DashboardPipelineSummaryDto());
+		clock.plusSeconds(60);
+
+		summaryOnly.checkFailures();
+		summaryOnly.sendDailySummary();
+
+		verify(dashboardMapper, never()).findFailureSummary(any(), any());
+		verify(telegramClient).sendMessage(anyString());
 	}
 
 	@Test

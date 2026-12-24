@@ -187,6 +187,78 @@ public class TelegramClient {
 	}
 
 	/**
+	 * 메시지를 보낸 채팅이 알림을 받도록 설정된 채팅인지 확인한다.
+	 *
+	 * @param messageChatId 텔레그램 메시지의 chat.id
+	 * @return 설정된 채팅 ID와 같으면 true
+	 */
+	public boolean isAllowedChat(String messageChatId) {
+		return chatId != null && !chatId.isBlank() && chatId.trim().equals(messageChatId);
+	}
+	
+	/**
+	 * 봇이 받은 새 메시지를 롱 폴링으로 조회한다. 새 메시지가 없으면 최대 timeoutSeconds 동안 기다린다.
+	 * 재시도하지 않으며, 호출한 쪽이 실패 시 잠시 쉬었다가 다시 호출한다.
+	 *
+	 * @param offset 이 값보다 작은 update_id는 확인 처리하고 받지 않는다. 처음 호출할 때는 null
+	 * @param timeoutSeconds 새 메시지를 기다릴 최대 시간(초)
+	 * @return 텔레그램 응답의 result 배열
+	 * @throws IllegalStateException 설정이 없거나 호출 또는 응답 처리에 실패한 경우
+	 */
+	public JsonNode getUpdates(Long offset, int timeoutSeconds) {
+		
+		// 1. 설정이 없으면 호출하지 않는다.
+		if (!isConfigured()) {
+			throw new IllegalStateException("텔레그램 설정이 없어 메시지를 조회할 수 없습니다.");
+		}
+		
+		try {
+			
+			// 2. 일반 메시지만 받도록 요청한다. 토큰이 URL에 들어가므로 URL은 로그나 예외에 남기지 않는다.
+			ObjectNode body = objectMapper.createObjectNode();
+			
+			if (offset != null) {
+				body.put("offset", offset);
+			}
+			
+			body.put("timeout", timeoutSeconds);
+			body.putArray("allowed_updates").add("message");
+			
+			// 3. 롱 폴링 대기 시간보다 요청 제한 시간을 길게 둔다.
+			HttpRequest request = HttpRequest.newBuilder()
+					.uri(URI.create(API_BASE_URL + botToken + "/getUpdates"))
+					.timeout(Duration.ofMillis(timeoutSeconds * 1000L + readTimeout))
+					.header("Content-Type", "application/json")
+					.POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)))
+					.build();
+			
+			HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+			
+			// 4. 실패 응답은 상태와 텔레그램 설명만 담아 알린다.
+			if (response.statusCode() < 200 || response.statusCode() >= 300) {
+				throw new IllegalStateException("텔레그램 메시지 조회 실패. HTTP 상태: " + response.statusCode()
+						+ ", 설명: " + getDescription(response.body()));
+			}
+			
+			JsonNode result = objectMapper.readTree(response.body()).path("result");
+			
+			if (!result.isArray()) {
+				throw new IllegalStateException("텔레그램 메시지 조회 응답 형식이 올바르지 않습니다.");
+			}
+			
+			return result;
+			
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException("텔레그램 메시지 조회가 중단되었습니다.");
+			
+		} catch (IOException e) {
+			// 원인 예외 메시지에 URL이 들어갈 수 있어 예외 종류만 남긴다.
+			throw new IllegalStateException("텔레그램 메시지 조회 중 통신 오류가 발생했습니다. 오류: " + e.getClass().getSimpleName());
+		}
+	}
+	
+	/**
 	 * 텔레그램 최대 길이를 넘는 메시지를 자른다. 한 글자가 둘로 나뉘지 않도록 자르는 위치를 맞춘다.
 	 *
 	 * @param text 원본 메시지
