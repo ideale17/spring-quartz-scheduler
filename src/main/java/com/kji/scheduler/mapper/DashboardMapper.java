@@ -11,6 +11,7 @@ import com.kji.scheduler.dto.DashboardFailureSummaryDto;
 import com.kji.scheduler.dto.DashboardJobStatusDto;
 import com.kji.scheduler.dto.DashboardPipelineSummaryDto;
 import com.kji.scheduler.dto.JobInfoDto;
+import com.kji.scheduler.dto.RecentFailureDto;
 import com.kji.scheduler.dto.RecentFailedJobDto;
 
 @Mapper
@@ -58,6 +59,14 @@ public interface DashboardMapper {
 	List<DashboardFailureSummaryDto> findFailureSummary(
 			@Param("startDateTime") LocalDateTime startDateTime,
 			@Param("endDateTime") LocalDateTime endDateTime);
+	
+	/**
+	 * 수집, 가공, 적재, 자동 등록에서 실패로 끝난 처리를 최근 순으로 조회한다.
+	 *
+	 * @param limit 조회할 최대 건수
+	 * @return 최근 실패 목록
+	 */
+	List<RecentFailureDto> findRecentFailures(@Param("limit") int limit);
 	
 	List<DashboardJobStatusDto> findLatestJobExecutions(@Param("jobs") List<JobInfoDto> jobs);
 	

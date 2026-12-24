@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import com.kji.scheduler.dto.DashboardFailureSummaryDto;
 import com.kji.scheduler.dto.DashboardPipelineSummaryDto;
 import com.kji.scheduler.dto.JobInfoDto;
+import com.kji.scheduler.dto.RecentFailureDto;
 
 class DashboardMapperTest {
 
@@ -207,6 +208,63 @@ class DashboardMapperTest {
 				assertThat(load.getFailedCount()).isEqualTo(2);
 				assertThat(load.getLatestErrorMessage()).isEqualTo("모델 버전 없음");
 			});
+		}
+	}
+
+	@Test
+	void listsRecentFailuresAcrossStagesNewestFirst() throws Exception {
+		try (SqlSession session = sessionFactory.openSession()) {
+			try (Statement statement = session.getConnection().createStatement()) {
+				statement.execute("""
+						CREATE TABLE SCHED_EXTERNAL_API (
+						    EXTERNAL_API_ID BIGINT PRIMARY KEY, API_NAME VARCHAR(100)
+						);
+						CREATE TABLE SCHED_EXTERNAL_API_EXEC_LOG (
+						    EXECUTION_ID VARCHAR(36), EXTERNAL_API_ID BIGINT, STATUS VARCHAR(20),
+						    FINISHED_AT TIMESTAMP, ERROR_MESSAGE VARCHAR(2000)
+						);
+						CREATE TABLE SCHED_TRANSFORM_TASK (
+						    TRANSFORM_TASK_ID BIGINT PRIMARY KEY, STATUS VARCHAR(20), FINISHED_AT TIMESTAMP,
+						    ERROR_MESSAGE VARCHAR(2000)
+						);
+						CREATE TABLE SCHED_ANALYSIS_LOAD_SOURCE (
+						    ANALYSIS_LOAD_SOURCE_ID BIGINT PRIMARY KEY, STATUS VARCHAR(20), FINISHED_AT TIMESTAMP,
+						    ERROR_MESSAGE VARCHAR(2000)
+						);
+						CREATE TABLE SCHED_AUTO_TASK_REGISTRATION (
+						    REGISTRATION_ID BIGINT PRIMARY KEY, REGISTRATION_TYPE VARCHAR(20), STATUS VARCHAR(20),
+						    UPDATED_AT TIMESTAMP, ERROR_MESSAGE VARCHAR(2000)
+						);
+						INSERT INTO SCHED_EXTERNAL_API VALUES (1, '아파트매매_서울');
+						INSERT INTO SCHED_EXTERNAL_API_EXEC_LOG VALUES
+						    ('a', 1, 'FAILED', '2026-11-30 00:20:00', 'HTTP 429'),
+						    ('b', 1, 'SUCCESS', '2026-11-30 00:29:00', NULL);
+						INSERT INTO SCHED_TRANSFORM_TASK VALUES
+						    (1, 'FAILED', '2026-11-30 00:10:00', '가공 오류 1'),
+						    (2, 'FAILED', '2026-11-30 00:25:00', '가공 오류 2'),
+						    (3, 'FAILED', '2026-11-30 00:01:00', '가공 오류 3'),
+						    (4, 'PENDING', NULL, NULL);
+						INSERT INTO SCHED_ANALYSIS_LOAD_SOURCE VALUES
+						    (1, 'FAILED', '2026-11-30 00:15:00', '적재 오류');
+						INSERT INTO SCHED_AUTO_TASK_REGISTRATION VALUES
+						    (1, 'LOAD', 'FAILED', '2026-11-30 00:05:00', '모델 없음'),
+						    (2, 'TRANSFORM', 'PENDING', '2026-11-30 00:28:00', NULL);
+						""");
+			}
+
+			List<RecentFailureDto> failures = session.getMapper(DashboardMapper.class).findRecentFailures(4);
+
+			assertThat(failures).extracting(RecentFailureDto::getStage)
+					.containsExactly("TRANSFORM", "COLLECT", "LOAD", "TRANSFORM");
+			assertThat(failures.get(0).getFailedAt()).isEqualTo(QUERIED_AT.minusMinutes(5));
+			assertThat(failures.get(0).getErrorMessage()).isEqualTo("가공 오류 2");
+			assertThat(failures.get(1).getTargetName()).isEqualTo("아파트매매_서울");
+			assertThat(failures.get(1).getErrorMessage()).isEqualTo("HTTP 429");
+
+			assertThat(session.getMapper(DashboardMapper.class).findRecentFailures(10))
+					.hasSize(6)
+					.last()
+					.satisfies(oldest -> assertThat(oldest.getErrorMessage()).isEqualTo("가공 오류 3"));
 		}
 	}
 
