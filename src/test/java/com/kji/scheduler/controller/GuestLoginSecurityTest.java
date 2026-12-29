@@ -149,6 +149,8 @@ class GuestLoginSecurityTest {
 				.andExpect(status().isUnauthorized());
 		mvc.perform(get("/external-api/call-history/resume-point").param("executionId", "existing-run").session(session))
 				.andExpect(status().isOk());
+		mvc.perform(get("/external-api/call-history/status").param("executionIds", "existing-run").session(session))
+				.andExpect(status().isOk());
 		mvc.perform(get("/jobs/job-classes").session(session)).andExpect(status().isForbidden());
 
 		Cookie guestToken = getCsrfCookie();

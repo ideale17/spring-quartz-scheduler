@@ -1,10 +1,12 @@
 package com.kji.scheduler.mapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.io.InputStream;
 import java.sql.Statement;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
@@ -19,6 +21,7 @@ import org.junit.jupiter.api.Test;
 
 import com.kji.scheduler.dto.ExternalApiCallHistorySearchDto;
 import com.kji.scheduler.dto.ExternalApiCallHistorySummaryDto;
+import com.kji.scheduler.dto.ExternalApiExecutionStatusDto;
 
 class ExternalApiExecutionLogMapperTest {
 
@@ -46,11 +49,15 @@ class ExternalApiExecutionLogMapperTest {
 						CREATE TABLE SCHED_EXTERNAL_API_CALL_LOG (
 						    EXECUTION_ID VARCHAR(50), REQUEST_SEQUENCE INT, RUN_MILLIS BIGINT
 						);
+						CREATE TABLE SCHED_EXTERNAL_API_REQUEST (
+						    EXECUTION_ID VARCHAR(50), REQUEST_SEQUENCE INT, COMBINATION_NO INT
+						);
+						INSERT INTO SCHED_EXTERNAL_API_REQUEST VALUES ('E3', 1, 1), ('E3', 2, 1), ('E3', 3, 2), ('E4', 1, 1);
 						INSERT INTO SCHED_EXTERNAL_API VALUES (1, 'tradeApi'), (2, 'tradeApiV2');
 						INSERT INTO SCHED_EXTERNAL_API_EXEC_LOG VALUES
 						    ('E1', 1, NULL, 'FAILED', 'Bad SQL', 10, '2026-11-30 23:59:00', '2026-12-01 00:01:00', NULL, NULL),
 						    ('E2', 1, NULL, 'SUCCESS', NULL, 10, '2026-12-01 09:00:00', '2026-12-01 09:01:00', 'RESUME', 'E1'),
-						    ('E3', 1, NULL, 'STARTED', NULL, NULL, '2026-12-01 10:00:00', NULL, NULL, NULL),
+						    ('E3', 1, NULL, 'RUNNING', NULL, NULL, '2026-12-01 10:00:00', NULL, NULL, NULL),
 						    ('E4', 2, NULL, 'FAILED', 'Timeout', 10, '2026-12-01 11:00:00', '2026-12-01 11:01:00', NULL, NULL),
 						    ('E5', 1, NULL, 'FAILED', 'Late', 10, '2026-12-01 23:59:00', '2026-12-02 00:01:00', NULL, NULL);
 						""");
@@ -83,6 +90,12 @@ class ExternalApiExecutionLogMapperTest {
 
 			search.setStatus("FAILED");
 			assertThat(mapper.findExecutionHistory(search).get(0).getReprocessMode()).isNull();
+
+			// 진행 상태는 지정한 실행만 조회하고, 요청 전인 실행의 요청 수는 0이다.
+			assertThat(mapper.findExecutionStatuses(List.of("E3", "E5", "unknown")))
+					.extracting(ExternalApiExecutionStatusDto::getExecutionId, ExternalApiExecutionStatusDto::getStatus,
+							ExternalApiExecutionStatusDto::getRequestCount, ExternalApiExecutionStatusDto::getCombinationNo)
+					.containsExactlyInAnyOrder(tuple("E3", "RUNNING", 3L, 2), tuple("E5", "FAILED", 0L, null));
 		}
 	}
 }
