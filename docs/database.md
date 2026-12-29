@@ -260,6 +260,7 @@ Transform 작업 선점은 `TransformTaskMapper.claimPendingTasks()`에서 수�
 - 예약 가공 작업은 상태 조건이 포함된 부분 UNIQUE 인덱스로 중복 등록을 제한한다.
 - 가공 결과는 작업 ID에 대한 UNIQUE 제약조건을 가진다.
 - External API 재처리는 원본 실행 ID의 부분 UNIQUE 인덱스로 실행당 한 번만 저장한다.
+- 같은 External API의 `RUNNING` 실행은 부분 UNIQUE 인덱스(`uq_external_api_exec_running`)로 하나만 저장한다. DB 장애로 종료 기록까지 실패하면 `RUNNING`이 남아 그 API를 실행할 수 없으며, 서버를 다시 시작하면 정리된다.
 
 수동 작업의 사전 중복 조회만으로 모든 동시 등록 경쟁 상황이 방지되는 것은 아니다.
 

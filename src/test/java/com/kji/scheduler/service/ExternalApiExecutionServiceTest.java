@@ -25,8 +25,12 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -51,6 +55,7 @@ import com.kji.scheduler.dto.ExternalApiLastRequestDto;
 import com.kji.scheduler.dto.ExternalApiResumePointDto;
 import com.kji.scheduler.mapper.ExternalApiExecutionLogMapper;
 import com.kji.scheduler.mapper.ExternalApiExecutionSnapshotMapper;
+import com.kji.scheduler.config.ExternalApiExecutorConfig;
 import com.kji.scheduler.dto.ExternalApiCallLogDto;
 import com.kji.scheduler.dto.ExternalApiParamDto;
 import com.kji.scheduler.dto.ExternalApiParamRepeatValueDto;
@@ -67,6 +72,9 @@ class ExternalApiExecutionServiceTest {
 	private final ExternalApiRequestLogService requestLogService = mock(ExternalApiRequestLogService.class);
 	private final ExternalApiCallLogService callLogService = mock(ExternalApiCallLogService.class);
 	private final CollectRawDataService collectRawDataService = mock(CollectRawDataService.class);
+	
+	// 백그라운드 작업을 바로 실행하여 결과를 확인한다. 스레드 동작을 확인하는 테스트에서만 바꾼다.
+	private Executor manualExecutor = Runnable::run;
 	
 	private ExternalApiExecutionService executionService;
 	private MockRestServiceServer server;
@@ -91,6 +99,7 @@ class ExternalApiExecutionServiceTest {
 				new ExternalApiExecutionSnapshotService(snapshotMapper, objectMapper),
 				new ExternalApiErrorService(),
 				objectMapper,
+				task -> manualExecutor.execute(task),
 				3000);
 	}
 
@@ -260,13 +269,7 @@ class ExternalApiExecutionServiceTest {
 		// 4. 현재 재시도 설정을 꺼도 재실행은 최초 스냅샷의 정책을 사용해야 한다.
 		api.setRetryEnabled("N");
 
-		if (succeedsOnLastAttempt) {
-			executionService.restart(originalId);
-		} else {
-			HttpServerErrorException exception = assertThrows(
-					HttpServerErrorException.class, () -> executionService.restart(originalId));
-			assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
-		}
+		executionService.restart(originalId);
 
 		// 5. 실행별로 시도 번호가 1부터 시작하고, 같은 실행의 세 시도는 요청 ID를 공유한다.
 		server.verify();
@@ -522,7 +525,7 @@ class ExternalApiExecutionServiceTest {
 		server.expect(requestTo(ORIGINAL_URL + "?date=20260314&page=2&size=10"))
 				.andRespond(withSuccess(errorBody, MediaType.APPLICATION_JSON));
 
-		assertThrows(IllegalStateException.class, () -> executionService.restart(SOURCE_ID));
+		executionService.restart(SOURCE_ID);
 
 		// 2. 1페이지 원본만 저장하고, 2페이지 호출은 HTTP 상태와 사유를 남기고 실패로 기록해야 한다.
 		server.verify();
@@ -535,6 +538,106 @@ class ExternalApiExecutionServiceTest {
 		ExternalApiExecutionLogDto finished = finishedExecution();
 		assertEquals("FAILED", finished.getStatus());
 		assertEquals(expectedMessage, finished.getErrorMessage());
+	}
+
+	@Test
+	void startReturnsBeforeCollectionAndRecordsResultLater() {
+
+		// 1. 스레드풀이 받은 작업을 나중에 실행하도록 준비한다.
+		List<Runnable> tasks = new ArrayList<>();
+		manualExecutor = tasks::add;
+		prepareNewRun();
+		server.expect(requestTo(ORIGINAL_URL)).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+		// 2. 외부 API를 호출하기 전에 저장한 실행 ID를 반환해야 한다.
+		String executionId = executionService.start(10L);
+
+		ArgumentCaptor<ExternalApiExecutionLogDto> startCaptor = ArgumentCaptor.forClass(ExternalApiExecutionLogDto.class);
+		verify(executionLogMapper).insertStart(startCaptor.capture());
+		assertEquals(startCaptor.getValue().getExecutionId(), executionId);
+		assertEquals("RUNNING", startCaptor.getValue().getStatus());
+		verify(snapshotMapper).insertSnapshot(any());
+		verify(executionLogMapper, never()).updateFinish(any());
+		verifyNoInteractions(callLogService);
+
+		// 3. 백그라운드 작업이 끝나면 같은 실행을 성공으로 종료해야 한다.
+		tasks.get(0).run();
+
+		server.verify();
+		assertEquals(executionId, finishedExecution().getExecutionId());
+		assertEquals("SUCCESS", finishedExecution().getStatus());
+	}
+
+	@Test
+	void startRejectsSameApiWhileRunning() {
+
+		// 1. 같은 API의 RUNNING 이력이 이미 있는 상황을 준비한다.
+		prepareNewRun();
+		doThrow(new DuplicateKeyException("violates unique constraint \"uq_external_api_exec_running\""))
+				.when(executionLogMapper).insertStart(any());
+
+		// 2. 화면 요청과 스케줄 실행을 모두 거절하고, Job 이력에 안내 문구가 남도록 DB 예외를 연결하지 않아야 한다.
+		IllegalStateException manual = assertThrows(IllegalStateException.class, () -> executionService.start(10L));
+		IllegalStateException scheduled = assertThrows(
+				IllegalStateException.class, () -> executionService.execute(10L, "quartz-run"));
+
+		assertEquals("이미 실행 중인 API입니다. 실행이 끝난 뒤 다시 시도하세요.", manual.getMessage());
+		assertEquals(manual.getMessage(), scheduled.getMessage());
+		assertNull(scheduled.getCause());
+		verify(executionLogMapper, never()).updateFinish(any());
+		verifyNoInteractions(callLogService, collectRawDataService);
+	}
+
+	@Test
+	void startRecordsFailureWhenThreadPoolIsFull() throws Exception {
+
+		// 1. 스레드가 하나인 실제 스레드풀을 다른 작업이 사용하는 상황을 준비한다.
+		ExecutorService pool = new ExternalApiExecutorConfig().externalApiManualExecutor(1);
+		CountDownLatch finish = new CountDownLatch(1);
+
+		try {
+			pool.execute(() -> {
+				try {
+					finish.await();
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+			});
+			manualExecutor = pool;
+			prepareNewRun();
+
+			// 2. 요청을 거절하고 RUNNING이 남지 않도록 실패로 종료해야 한다.
+			IllegalStateException exception = assertThrows(IllegalStateException.class, () -> executionService.start(10L));
+
+			assertEquals("FAILED", finishedExecution().getStatus());
+			assertEquals(exception.getMessage(), finishedExecution().getErrorMessage());
+			verifyNoInteractions(callLogService);
+
+		} finally {
+			finish.countDown();
+			pool.shutdownNow();
+		}
+	}
+
+	@Test
+	void unexpectedErrorDoesNotLeaveExecutionRunning() {
+
+		// 1. 수집 중 Exception이 아닌 Error가 발생하는 상황을 준비한다.
+		prepareNewRun();
+		when(requestLogService.saveRequest(any(), anyString(), anyInt(), anyInt(), any(), any(), anyMap(), anyMap()))
+				.thenThrow(new StackOverflowError());
+
+		// 2. 실행을 실패로 종료하고 오류를 다시 전달해야 한다.
+		assertThrows(StackOverflowError.class, () -> executionService.execute(10L, "quartz-run"));
+
+		assertEquals("FAILED", finishedExecution().getStatus());
+		assertEquals("외부 API 처리 오류 (StackOverflowError)", finishedExecution().getErrorMessage());
+	}
+
+	private void prepareNewRun() {
+		when(externalApiService.getExternalApi(10L)).thenReturn(restartTestApi());
+		when(externalApiService.getExternalApiParamList(10L)).thenReturn(List.of());
+		when(snapshotMapper.insertSnapshot(any())).thenReturn(1);
 	}
 
 	private void prepareListSnapshotRun() {

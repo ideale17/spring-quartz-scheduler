@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.xpath.XPathConstants;
@@ -17,6 +19,7 @@ import javax.xml.xpath.XPathFactory;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -33,6 +36,7 @@ import org.xml.sax.InputSource;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.kji.scheduler.config.ExternalApiExecutorConfig;
 import com.kji.scheduler.dto.CollectRawDataDto;
 import com.kji.scheduler.dto.ExternalApiCallLogDto;
 import com.kji.scheduler.dto.ExternalApiDto;
@@ -64,6 +68,9 @@ public class ExternalApiExecutionService {
 	
 	private final ObjectMapper objectMapper;
 	
+	// 화면에서 요청한 실행을 처리하는 전용 스레드풀
+	private final Executor manualExecutor;
+	
 	// 실행 1회 최대 요청 수. 모든 조합의 페이지 요청을 합산한다.
 	private final int maxTotalRequestCount;
 	
@@ -77,6 +84,7 @@ public class ExternalApiExecutionService {
 			ExternalApiExecutionSnapshotService externalApiExecutionSnapshotService,
 			ExternalApiErrorService externalApiErrorService,
 			ObjectMapper objectMapper,
+			@Qualifier(ExternalApiExecutorConfig.MANUAL_EXECUTOR) Executor manualExecutor,
 			@Value("${external-api.max-total-request-count}") int maxTotalRequestCount) {
 		this.externalApiService = externalApiService;
 		this.parameterCombinationService = parameterCombinationService;
@@ -88,16 +96,38 @@ public class ExternalApiExecutionService {
 		this.externalApiExecutionSnapshotService = externalApiExecutionSnapshotService;
 		this.externalApiErrorService = externalApiErrorService;
 		this.objectMapper = objectMapper;
+		this.manualExecutor = manualExecutor;
 		this.maxTotalRequestCount = maxTotalRequestCount;
 	}
 	
 	/**
-	 * External API를 실행하고 실행 이력과 호출 이력을 저장한다.
+	 * External API를 실행하고 실행 이력과 호출 이력을 저장한다. 수집이 끝날 때까지 호출한 스레드에서 처리한다.
 	 *
 	 * @param externalApiId External API 식별자
 	 * @param fireInstanceId Quartz 실행 인스턴스 식별자
 	 */
 	public void execute(Long externalApiId, String fireInstanceId) {
+		runExecution(prepareNewExecution(externalApiId, fireInstanceId));
+	}
+	
+	/**
+	 * External API 즉시 실행을 시작한다. 수집은 백그라운드에서 처리한다.
+	 *
+	 * @param externalApiId External API 식별자
+	 * @return 시작한 실행 ID
+	 */
+	public String start(Long externalApiId) {
+		return submitExecution(prepareNewExecution(externalApiId, null));
+	}
+	
+	/**
+	 * 현재 등록된 설정으로 신규 실행을 준비한다.
+	 *
+	 * @param externalApiId External API 식별자
+	 * @param fireInstanceId Quartz 실행 인스턴스 식별자, 즉시 실행 시 null
+	 * @return 수집을 시작할 수 있는 실행 정보
+	 */
+	private PreparedExecution prepareNewExecution(Long externalApiId, String fireInstanceId) {
 		
 		// 1. 신규 실행 기준 시각을 생성한다.
 		LocalDateTime executionTime = LocalDateTime.now();
@@ -107,8 +137,8 @@ public class ExternalApiExecutionService {
 		List<ExternalApiParamDto> params = externalApiService.getExternalApiParamList(externalApiId);
 		ExternalApiPagingDto paging = externalApiService.getExternalApiPaging(externalApiId);
 		
-		// 3. 일반 실행으로 처리한다.
-		executeConfigured(
+		// 3. 일반 실행으로 준비한다.
+		return prepareExecution(
 				externalApi,
 				params,
 				paging,
@@ -122,11 +152,12 @@ public class ExternalApiExecutionService {
 	}
 	
 	/**
-	 * 실패한 External API 실행을 최초 스냅샷 기준으로 처음부터 재실행한다.
+	 * 실패한 External API 실행을 최초 스냅샷 기준으로 처음부터 재실행한다. 수집은 백그라운드에서 처리한다.
 	 *
 	 * @param sourceExecutionId 재처리 대상 실행 ID
+	 * @return 시작한 실행 ID
 	 */
-	public void restart(String sourceExecutionId) {
+	public String restart(String sourceExecutionId) {
 		
 		// 1. 재처리 대상 실행부터 최초 실행까지의 실행 이력을 조회한다.
 		List<ExternalApiExecutionLogDto> reprocessChain = getReprocessChain(sourceExecutionId);
@@ -138,7 +169,7 @@ public class ExternalApiExecutionService {
 		ExternalApiRestartConfigDto config = restoreOriginalConfig(reprocessChain);
 		
 		// 4. 최초 실행의 설정으로 전체 수집을 첫 조합부터 다시 실행한다.
-		executeConfigured(
+		return submitExecution(prepareExecution(
 				config.getExternalApi(),
 				config.getParams(),
 				config.getPaging(),
@@ -148,15 +179,16 @@ public class ExternalApiExecutionService {
 				sourceExecutionId,
 				1,
 				null
-		);
+		));
 	}
 	
 	/**
-	 * 실패한 External API 실행을 멈춘 조합과 페이지부터 이어서 실행한다.
+	 * 실패한 External API 실행을 멈춘 조합과 페이지부터 이어서 실행한다. 수집은 백그라운드에서 처리한다.
 	 *
 	 * @param sourceExecutionId 재처리 대상 실행 ID
+	 * @return 시작한 실행 ID
 	 */
-	public void resume(String sourceExecutionId) {
+	public String resume(String sourceExecutionId) {
 		
 		// 1. 재처리 대상 실행부터 최초 실행까지의 실행 이력을 조회한다.
 		List<ExternalApiExecutionLogDto> reprocessChain = getReprocessChain(sourceExecutionId);
@@ -175,7 +207,7 @@ public class ExternalApiExecutionService {
 		}
 		
 		// 5. 최초 실행의 설정으로 멈춘 지점부터 수집을 실행한다.
-		executeConfigured(
+		return submitExecution(prepareExecution(
 				config.getExternalApi(),
 				config.getParams(),
 				config.getPaging(),
@@ -185,7 +217,7 @@ public class ExternalApiExecutionService {
 				sourceExecutionId,
 				resumePoint.getCombinationNo(),
 				resumePoint.getPageNo()
-		);
+		));
 	}
 	
 	/**
@@ -361,7 +393,7 @@ public class ExternalApiExecutionService {
 	}
 	
 	/**
-	 * 전달받은 실행 설정으로 External API 수집을 수행한다.
+	 * 실행 이력을 시작하고 수집에 필요한 설정을 검증한다. 검증에 실패하면 실행 이력을 실패로 종료한다.
 	 *
 	 * @param externalApi 실행할 API 설정
 	 * @param params 실행할 파라미터 설정
@@ -372,8 +404,9 @@ public class ExternalApiExecutionService {
 	 * @param sourceExecutionId 원본 실행 식별자, 일반 실행 시 null
 	 * @param startCombinationNo 실행을 시작할 조합 순번. 일반 실행과 RESTART는 1
 	 * @param startPageNo 시작 조합의 시작 페이지 번호. null이면 페이징 설정의 시작 페이지
+	 * @return 수집을 시작할 수 있는 실행 정보
 	 */
-	private void executeConfigured(
+	private PreparedExecution prepareExecution(
 			ExternalApiDto externalApi,
 			List<ExternalApiParamDto> params,
 			ExternalApiPagingDto paging,
@@ -437,13 +470,82 @@ public class ExternalApiExecutionService {
 				);
 			}
 			
-			// 8. 전체 실행에서 사용할 요청 순번을 초기화한다.
+			return new PreparedExecution(
+					externalApi,
+					pagingEnabled ? paging : null,
+					executionLog,
+					combinations,
+					startCombinationNo,
+					startPageNo
+			);
+			
+		} catch (Exception e) {
+			
+			// 8. 오류 원인을 분류하여 실행 이력에 저장한다.
+			externalApiExecutionLogService.markFailed(executionLog, externalApiErrorService.buildErrorMessage(e));
+			throw e;
+		}
+	}
+	
+	/**
+	 * 준비한 실행을 전용 스레드풀에 맡기고 바로 반환한다.
+	 *
+	 * @param execution 준비한 실행 정보
+	 * @return 시작한 실행 ID
+	 */
+	private String submitExecution(PreparedExecution execution) {
+		
+		String executionId = execution.executionLog().getExecutionId();
+		
+		try {
+			
+			// 1. 수집을 백그라운드 스레드에 맡긴다. 결과는 실행 이력에 남는다.
+			manualExecutor.execute(() -> {
+				try {
+					runExecution(execution);
+				} catch (Exception e) {
+					log.error("External API 백그라운드 실행 실패. executionId: {}", executionId, e);
+				}
+			});
+			
+		} catch (RejectedExecutionException e) {
+			
+			// 2. 사용할 수 있는 스레드가 없으면 실행을 실패로 종료하고 안내한다.
+			String errorMessage = "동시에 실행할 수 있는 API 수를 초과했습니다. 다른 실행이 끝난 뒤 다시 시도하세요.";
+			
+			externalApiExecutionLogService.markFailed(execution.executionLog(), errorMessage);
+			throw new ExternalApiProcessException(errorMessage, e);
+		}
+		
+		return executionId;
+	}
+	
+	/**
+	 * 준비한 실행의 모든 요청을 호출하고 결과를 실행 이력에 저장한다.
+	 *
+	 * @param execution 준비한 실행 정보
+	 */
+	private void runExecution(PreparedExecution execution) {
+		
+		ExternalApiDto externalApi = execution.externalApi();
+		ExternalApiPagingDto paging = execution.paging();
+		ExternalApiExecutionLogDto executionLog = execution.executionLog();
+		List<ExternalApiParameterCombinationDto> combinations = execution.combinations();
+		
+		String executionId = executionLog.getExecutionId();
+		String fireInstanceId = executionLog.getFireInstanceId();
+		String sourceExecutionId = executionLog.getSourceExecutionId();
+		int startCombinationNo = execution.startCombinationNo();
+		
+		try {
+			
+			// 1. 전체 실행에서 사용할 요청 순번을 초기화한다.
 			int requestSequence = 1;
 			
-			// 9. 생성된 파라미터 조합을 시작 조합부터 순서대로 실행한다.
+			// 2. 생성된 파라미터 조합을 시작 조합부터 순서대로 실행한다.
 			for (int combinationNo = startCombinationNo - 1; combinationNo < combinations.size(); combinationNo++) {
 				
-				// 9-1. 현재 조합 순번과 요청 파라미터를 생성한다.
+				// 2-1. 현재 조합 순번과 요청 파라미터를 생성한다.
 				int currentCombinationNo = combinationNo + 1;
 				
 				ExternalApiParameterCombinationDto combination = combinations.get(combinationNo);
@@ -452,11 +554,11 @@ public class ExternalApiExecutionService {
 				Map<String, String> queryParams = new LinkedHashMap<>(combination.getQueryParams());
 				Map<String, String> bodyParams = new LinkedHashMap<>(combination.getBodyParams());
 				
-				// 9-2. 현재 유효한 인증정보를 적용한다.
+				// 2-2. 현재 유효한 인증정보를 적용한다.
 				applyAuthentication(externalApi, headers, queryParams);
 				
-				// 9-3. 페이징이 없으면 현재 조합을 한 번 호출한다.
-				if (!pagingEnabled) {
+				// 2-3. 페이징이 없으면 현재 조합을 한 번 호출한다.
+				if (paging == null) {
 					
 					if (requestSequence > maxTotalRequestCount) {
 						throw new ExternalApiProcessException("External API 전체 최대 요청 횟수를 초과했습니다.");
@@ -480,8 +582,8 @@ public class ExternalApiExecutionService {
 					continue;
 				}
 				
-				// 9-4. 페이징이 있으면 현재 조합을 페이지별로 실행한다. 이어서 실행하는 첫 조합만 멈춘 페이지부터 시작한다.
-				Integer pageNo = currentCombinationNo == startCombinationNo ? startPageNo : null;
+				// 2-4. 페이징이 있으면 현재 조합을 페이지별로 실행한다. 이어서 실행하는 첫 조합만 멈춘 페이지부터 시작한다.
+				Integer pageNo = currentCombinationNo == startCombinationNo ? execution.startPageNo() : null;
 				
 				requestSequence = executePagePagination(
 						externalApi,
@@ -498,13 +600,15 @@ public class ExternalApiExecutionService {
 				);
 			}
 			
-			// 9. 모든 요청이 성공하면 실행 이력을 완료한다.
+			// 3. 모든 요청이 성공하면 실행 이력을 완료한다.
 			externalApiExecutionLogService.markSuccess(executionLog);
 			
-		} catch (Exception e) {
+		} catch (Throwable e) {
 			
-			// 10. 오류 원인을 분류하여 실행 이력에 저장한다.
-			String errorMessage = externalApiErrorService.buildErrorMessage(e);
+			// 4. 오류 원인을 분류하여 실행 이력에 저장한다. RUNNING이 남으면 같은 API를 다시 실행할 수 없으므로 Error도 기록한다.
+			String errorMessage = e instanceof Exception exception
+					? externalApiErrorService.buildErrorMessage(exception)
+					: "외부 API 처리 오류 (" + e.getClass().getSimpleName() + ")";
 			
 			externalApiExecutionLogService.markFailed(executionLog, errorMessage);
 			throw e;
@@ -1208,25 +1312,6 @@ public class ExternalApiExecutionService {
 	}
 	
 	/**
-	 * 필수 External API 파라미터의 값을 검증한다.
-	 *
-	 * @param param External API 파라미터 정보
-	 * @param resolvedValue 실제 실행 시 사용할 파라미터 값
-	 */
-	private void validateRequiredParam(ExternalApiParamDto param, String resolvedValue) {
-		
-		// 1. 선택 파라미터는 검증하지 않는다.
-		if (!"Y".equals(param.getRequiredYn())) {
-			return;
-		}
-		
-		// 2. 필수 파라미터의 값이 없으면 예외를 발생시킨다.
-		if (resolvedValue == null || resolvedValue.isBlank()) {
-			throw new IllegalArgumentException("필수 External API 파라미터 값이 없습니다. " + "paramName: " + param.getParamName());
-		}
-	}
-	
-	/**
 	 * 요청 URL, 헤더와 본문을 구성하여 External API를 호출한다.
 	 *
 	 * @param externalApi 호출할 External API 정보
@@ -1294,6 +1379,21 @@ public class ExternalApiExecutionService {
 				requestEntity,
 				String.class
 		);
+	}
+	
+	/**
+	 * 검증을 마치고 수집을 시작할 수 있는 실행 정보.
+	 *
+	 * @param paging 페이징 설정, 페이징 미사용 시 null
+	 * @param startPageNo 시작 조합의 시작 페이지 번호. null이면 페이징 설정의 시작 페이지
+	 */
+	private record PreparedExecution(
+			ExternalApiDto externalApi,
+			ExternalApiPagingDto paging,
+			ExternalApiExecutionLogDto executionLog,
+			List<ExternalApiParameterCombinationDto> combinations,
+			int startCombinationNo,
+			Integer startPageNo) {
 	}
 	
 }

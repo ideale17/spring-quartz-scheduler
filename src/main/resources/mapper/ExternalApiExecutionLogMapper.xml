@@ -149,6 +149,24 @@
 		WHERE EXECUTION_ID = #{executionId}
 	</select>
 	
+	<!-- 실행별 상태와 요청 진행 정보를 조회한다. 화면에서 반복 조회하므로 지정한 실행의 요청만 집계한다. -->
+	<select id="findExecutionStatuses" resultType="com.kji.scheduler.dto.ExternalApiExecutionStatusDto">
+		SELECT
+			E.EXECUTION_ID,
+			E.STATUS,
+			E.ERROR_MESSAGE,
+			COUNT(R.EXECUTION_ID) AS REQUEST_COUNT,
+			MAX(R.COMBINATION_NO) AS COMBINATION_NO
+		 FROM SCHED_EXTERNAL_API_EXEC_LOG E
+		 LEFT JOIN SCHED_EXTERNAL_API_REQUEST R
+		   ON R.EXECUTION_ID = E.EXECUTION_ID
+		WHERE E.EXECUTION_ID IN
+		<foreach collection="executionIds" item="executionId" open="(" separator="," close=")">
+			#{executionId}
+		</foreach>
+		GROUP BY E.EXECUTION_ID, E.STATUS, E.ERROR_MESSAGE
+	</select>
+	
 	<!-- 지정한 실행을 원본으로 재처리한 실행 건수를 조회한다. -->
 	<select id="countReprocessExecutions" resultType="int">
 		SELECT COUNT(*)

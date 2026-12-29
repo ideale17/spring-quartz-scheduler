@@ -398,6 +398,11 @@ CREATE UNIQUE INDEX uq_external_api_exec_source
     ON sched_external_api_exec_log (source_execution_id)
     WHERE source_execution_id IS NOT NULL;
 
+-- 같은 External API는 동시에 한 번만 실행할 수 있다.
+CREATE UNIQUE INDEX uq_external_api_exec_running
+    ON sched_external_api_exec_log (external_api_id)
+    WHERE status = 'RUNNING';
+
 
 -- =========================================================
 -- External API 실제 요청 정보

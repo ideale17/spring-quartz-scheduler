@@ -38,7 +38,14 @@ Quartz Job을 통한 예약 실행과 별도의 직접 실행 흐름에서 공�
 
 ## 3. 데이터 수집 흐름
 
-기본 실행 진입점은 `ExternalApiExecutionService.execute()`이다.
+실행 진입점은 요청한 곳에 따라 나뉜다.
+
+- Quartz Job: `ExternalApiExecutionService.execute()`가 수집이 끝날 때까지 Job 스레드에서 처리한다. Job 이력의 성공과 실패가 수집 결과를 따라야 하기 때문이다.
+- 화면의 즉시 실행, 이어서 실행, 처음부터 재실행: `start()`, `resume()`, `restart()`가 설정 검증, 실행 이력 시작, 스냅샷 저장까지 마치고 `202 Accepted`와 `executionId`를 반환한다. 수집은 전용 스레드풀(`ExternalApiExecutorConfig`)에서 처리하고 결과는 실행 이력에 남긴다.
+
+전용 스레드풀의 동시 실행 수는 `external-api.manual-execution-threads`(기본 4)로 정한다. 대기열이 없으므로 모두 사용 중이면 실행을 `FAILED`로 남기고 `409`로 안내한다.
+
+같은 External API는 요청한 곳과 관계없이 동시에 한 번만 실행한다. 이미 실행 중이면 화면 요청은 `409`로 거절하고, Quartz 실행은 그 회차를 건너뛰어 Job 이력에 실패로 남긴다. 두 경우 모두 API 실행 이력은 만들지 않으므로 텔레그램 수집 실패 알림도 보내지 않는다.
 
 ```text
 External API 실행
@@ -196,13 +203,15 @@ RANGE는 DAY / MONTH / YEAR 단위의 반복을 지원한다. 기존 오프셋 �
 `GET /external-api/call-history`는 실행 단위 이력을 조회한다.
 
 - `externalApiId`: External API 식별자와 정확히 일치하는 실행만 조회한다.
-- `status`: `SUCCESS`, `FAILED`, `STARTED`
+- `status`: `RUNNING`, `SUCCESS`, `FAILED`
 - `startDate`, `endDate`: 처리 일시 기준. 처리 일시는 종료 일시이며, 실행 중이라 종료 일시가 없으면 시작 일시를 사용한다.
 - `fireInstanceId`: Quartz 실행 식별자
 
 성공·실패 실행의 처리 일시는 종료 일시이므로 대시보드의 오늘 수집 성공·실패 건수와 같은 기준으로 조회된다. 목록 정렬은 시작 일시 내림차순이다.
 
 응답에는 재처리 방식(`reprocessMode`: `RESTART`, `RESUME`, 일반 실행은 null)과 재처리 원본 실행(`sourceExecutionId`)이 포함된다. 화면의 '실행 구분'(스케줄/즉시, `fireInstanceId`)과 '재처리'(`reprocessMode`)는 서로 다른 기준이므로 별도 열로 표시한다.
+
+`GET /external-api/call-history/status`는 `executionIds`로 지정한 실행(최대 100건)의 상태, 오류 메시지, 요청 수, 마지막 조합 순번을 조회한다. 실행 이력 화면은 진행 중인 실행이 있을 때만 이 API를 반복 조회한다. 목록 조회는 전체 호출 이력을 집계하므로 반복 조회에 사용하지 않는다.
 
 ## 8. 실행 스냅샷 및 재처리
 

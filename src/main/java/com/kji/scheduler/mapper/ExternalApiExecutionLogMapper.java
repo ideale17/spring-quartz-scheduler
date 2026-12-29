@@ -8,6 +8,7 @@ import org.apache.ibatis.annotations.Param;
 import com.kji.scheduler.dto.ExternalApiCallHistorySearchDto;
 import com.kji.scheduler.dto.ExternalApiCallHistorySummaryDto;
 import com.kji.scheduler.dto.ExternalApiExecutionLogDto;
+import com.kji.scheduler.dto.ExternalApiExecutionStatusDto;
 
 @Mapper
 public interface ExternalApiExecutionLogMapper {
@@ -57,6 +58,14 @@ public interface ExternalApiExecutionLogMapper {
 	 * @return External API 실행 이력
 	 */
 	ExternalApiExecutionLogDto findExecutionById(@Param("executionId") String executionId);
+	
+	/**
+	 * 실행 식별자 목록으로 실행 상태와 요청 진행 정보를 조회한다.
+	 *
+	 * @param executionIds 한 건 이상의 실행 식별자
+	 * @return 실행별 진행 상태 목록
+	 */
+	List<ExternalApiExecutionStatusDto> findExecutionStatuses(@Param("executionIds") List<String> executionIds);
 	
 	/**
 	 * 지정한 실행을 원본으로 재처리한 실행 건수를 조회한다.

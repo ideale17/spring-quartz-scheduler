@@ -3,6 +3,7 @@ package com.kji.scheduler.service;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -13,6 +14,7 @@ import com.kji.scheduler.dto.ExternalApiCallHistoryPageDto;
 import com.kji.scheduler.dto.ExternalApiCallHistorySearchDto;
 import com.kji.scheduler.dto.ExternalApiCallHistorySummaryDto;
 import com.kji.scheduler.dto.ExternalApiExecutionLogDto;
+import com.kji.scheduler.dto.ExternalApiExecutionStatusDto;
 import com.kji.scheduler.mapper.ExternalApiExecutionLogMapper;
 
 import lombok.RequiredArgsConstructor;
@@ -23,13 +25,18 @@ public class ExternalApiExecutionLogService {
 	
 	static final String ALREADY_REPROCESSED_MESSAGE = "이미 재처리한 실행입니다. 가장 최근 재처리 실행에서 다시 시도하세요.";
 	
+	// 같은 API의 RUNNING 이력을 하나로 제한하는 UNIQUE 인덱스
+	private static final String RUNNING_INDEX_NAME = "uq_external_api_exec_running";
+	
+	private static final int MAX_STATUS_COUNT = 100;
+	
 	private final ExternalApiExecutionLogMapper mapper;
 	
 	/**
 	 * External API 실행 시작 이력을 저장한다.
 	 *
 	 * @param executionLogDto External API 실행 이력 정보
-	 * @throws IllegalStateException 동시에 들어온 다른 요청이 같은 실행을 먼저 재처리한 경우
+	 * @throws IllegalStateException 같은 API가 이미 실행 중이거나, 다른 요청이 같은 실행을 먼저 재처리한 경우
 	 */
 	@Transactional(propagation = Propagation.REQUIRES_NEW)
 	public void insertStart(ExternalApiExecutionLogDto executionLogDto) {
@@ -44,7 +51,14 @@ public class ExternalApiExecutionLogService {
 			
 		} catch (DuplicateKeyException e) {
 			
-			// 3. 재처리 원본의 UNIQUE 인덱스 위반이면 이미 재처리한 실행으로 안내한다.
+			// 3. 같은 API가 실행 중이면 새로 실행하지 않는다. Job 이력에는 가장 안쪽 원인의 메시지가 저장되므로 DB 예외를 연결하지 않는다.
+			String message = e.getMessage();
+			
+			if (message != null && message.toLowerCase(Locale.ROOT).contains(RUNNING_INDEX_NAME)) {
+				throw new ExternalApiProcessException("이미 실행 중인 API입니다. 실행이 끝난 뒤 다시 시도하세요.");
+			}
+			
+			// 4. 재처리 원본의 UNIQUE 인덱스 위반이면 이미 재처리한 실행으로 안내한다.
 			if (executionLogDto.getSourceExecutionId() != null) {
 				throw new IllegalStateException(ALREADY_REPROCESSED_MESSAGE, e);
 			}
@@ -138,6 +152,29 @@ public class ExternalApiExecutionLogService {
 				searchDto.getSize()
 		);
 		
+	}
+	
+	/**
+	 * 실행 식별자 목록으로 External API 실행의 진행 상태를 조회한다.
+	 *
+	 * @param executionIds 실행 식별자 목록
+	 * @return 존재하는 실행의 진행 상태 목록
+	 * @throws IllegalArgumentException 실행 식별자가 너무 많은 경우
+	 */
+	public List<ExternalApiExecutionStatusDto> getExecutionStatuses(List<String> executionIds) {
+		
+		// 1. 조회할 실행이 없으면 빈 목록을 반환한다.
+		if (executionIds == null || executionIds.isEmpty()) {
+			return List.of();
+		}
+		
+		// 2. 한 번에 조회할 수 있는 실행 수를 확인한다.
+		if (executionIds.size() > MAX_STATUS_COUNT) {
+			throw new IllegalArgumentException("진행 상태는 한 번에 " + MAX_STATUS_COUNT + "건까지 조회할 수 있습니다.");
+		}
+		
+		// 3. 실행별 진행 상태를 조회한다.
+		return mapper.findExecutionStatuses(executionIds);
 	}
 	
 	/**

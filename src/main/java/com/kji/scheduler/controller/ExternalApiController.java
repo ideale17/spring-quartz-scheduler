@@ -1,6 +1,7 @@
 package com.kji.scheduler.controller;
 
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -367,27 +368,27 @@ public class ExternalApiController {
 	}
 	
 	/**
-	 * External API 즉시 실행 요청을 처리한다.
+	 * External API 즉시 실행 요청을 처리한다. 수집이 끝나기를 기다리지 않는다.
 	 *
 	 * @param externalApiId External API 식별자
-	 * @return External API 호출 처리 결과를 담은 HTTP 응답
+	 * @return 시작한 실행 식별자 또는 오류 메시지를 담은 HTTP 응답
 	 */
 	@PostMapping("/execute")
 	public ResponseEntity<?> executeExternalApi(@RequestParam(name = "externalApiId") Long externalApiId) {
 		
 		try {
 			
-			// 1. 등록된 External API를 즉시 실행한다.
-			externalApiExecutionService.execute(externalApiId, null);
+			// 1. 등록된 External API의 즉시 실행을 시작한다.
+			String executionId = externalApiExecutionService.start(externalApiId);
 			
-			// 2. 실행 요청 성공 결과를 반환한다.
-			return ResponseEntity.ok("External API 호출 성공");
+			// 2. 시작한 실행 식별자를 반환한다.
+			return ResponseEntity.accepted().body(Map.of("executionId", executionId));
 			
 		} catch (IllegalArgumentException e) {
 			return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
 			
 		} catch (IllegalStateException e) {
-			return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
+			return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
 			
 		} catch (Exception e) {
 			return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("External API 호출 실패: " + e.getMessage());
@@ -437,6 +438,29 @@ public class ExternalApiController {
 	}
 	
 	/**
+	 * External API 실행 진행 상태 조회 요청을 처리한다.
+	 *
+	 * @param executionIds External API 실행 식별자 목록
+	 * @return 실행별 진행 상태 또는 오류 메시지를 담은 HTTP 응답
+	 */
+	@GetMapping("/call-history/status")
+	public ResponseEntity<?> getExternalApiExecutionStatuses(@RequestParam(name = "executionIds") List<String> executionIds) {
+		
+		try {
+			
+			// 1. 실행 식별자로 진행 상태를 조회한다.
+			return ResponseEntity.ok(externalApiExecutionLogService.getExecutionStatuses(executionIds));
+			
+		} catch (IllegalArgumentException e) {
+			return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
+			
+		} catch (Exception e) {
+			return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+					.body("External API 실행 진행 상태 조회 실패: " + e.getMessage());
+		}
+	}
+	
+	/**
 	 * External API 호출 시도 상세 정보 조회 요청을 처리한다.
 	 *
 	 * @param apiCallLogId HTTP 호출 시도 식별자
@@ -466,7 +490,7 @@ public class ExternalApiController {
 	 * 실패한 External API 실행을 최초 설정으로 다시 실행한다.
 	 *
 	 * @param executionId 재처리 대상 실행 식별자
-	 * @return RESTART 처리 결과
+	 * @return 시작한 실행 식별자 또는 오류 메시지를 담은 HTTP 응답
 	 */
 	@PostMapping("/restart")
 	public ResponseEntity<?> restartExternalApi(@RequestParam(name = "executionId") String executionId) {
@@ -474,10 +498,10 @@ public class ExternalApiController {
 		try {
 			
 			// 1. 실패한 External API 실행을 처음부터 재처리한다.
-			externalApiExecutionService.restart(executionId);
+			String newExecutionId = externalApiExecutionService.restart(executionId);
 			
-			// 2. 재처리 성공 결과를 반환한다.
-			return ResponseEntity.ok("External API 재처리 성공");
+			// 2. 시작한 실행 식별자를 반환한다.
+			return ResponseEntity.accepted().body(Map.of("executionId", newExecutionId));
 			
 		} catch (IllegalArgumentException e) {
 			return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
@@ -496,7 +520,7 @@ public class ExternalApiController {
 	 * 실패한 External API 실행을 멈춘 조합과 페이지부터 이어서 실행한다.
 	 *
 	 * @param executionId 재처리 대상 실행 식별자
-	 * @return RESUME 처리 결과
+	 * @return 시작한 실행 식별자 또는 오류 메시지를 담은 HTTP 응답
 	 */
 	@PostMapping("/resume")
 	public ResponseEntity<?> resumeExternalApi(@RequestParam(name = "executionId") String executionId) {
@@ -504,10 +528,10 @@ public class ExternalApiController {
 		try {
 			
 			// 1. 실패한 External API 실행을 멈춘 지점부터 이어서 실행한다.
-			externalApiExecutionService.resume(executionId);
+			String newExecutionId = externalApiExecutionService.resume(executionId);
 			
-			// 2. 이어서 실행 성공 결과를 반환한다.
-			return ResponseEntity.ok("External API 이어서 실행 성공");
+			// 2. 시작한 실행 식별자를 반환한다.
+			return ResponseEntity.accepted().body(Map.of("executionId", newExecutionId));
 			
 		} catch (IllegalArgumentException e) {
 			return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
