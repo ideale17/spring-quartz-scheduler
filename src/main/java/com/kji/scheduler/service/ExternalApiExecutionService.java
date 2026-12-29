@@ -1312,25 +1312,6 @@ public class ExternalApiExecutionService {
 	}
 	
 	/**
-	 * 필수 External API 파라미터의 값을 검증한다.
-	 *
-	 * @param param External API 파라미터 정보
-	 * @param resolvedValue 실제 실행 시 사용할 파라미터 값
-	 */
-	private void validateRequiredParam(ExternalApiParamDto param, String resolvedValue) {
-		
-		// 1. 선택 파라미터는 검증하지 않는다.
-		if (!"Y".equals(param.getRequiredYn())) {
-			return;
-		}
-		
-		// 2. 필수 파라미터의 값이 없으면 예외를 발생시킨다.
-		if (resolvedValue == null || resolvedValue.isBlank()) {
-			throw new IllegalArgumentException("필수 External API 파라미터 값이 없습니다. " + "paramName: " + param.getParamName());
-		}
-	}
-	
-	/**
 	 * 요청 URL, 헤더와 본문을 구성하여 External API를 호출한다.
 	 *
 	 * @param externalApi 호출할 External API 정보
