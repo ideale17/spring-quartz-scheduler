@@ -35,6 +35,7 @@ import org.springframework.web.client.HttpServerErrorException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpMethod;
@@ -88,6 +89,7 @@ class ExternalApiExecutionServiceTest {
 				requestLogService,
 				collectRawDataService,
 				new ExternalApiExecutionSnapshotService(snapshotMapper, objectMapper),
+				new ExternalApiErrorService(),
 				objectMapper,
 				3000);
 	}
@@ -502,8 +504,12 @@ class ExternalApiExecutionServiceTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"{\"resultCode\":\"22\"}", "<html>error</html>", ""})
-	void pagingResponseWithoutTotalCountIsRecordedAsFailure(String errorBody) {
+	@CsvSource(delimiter = '|', emptyValue = "", value = {
+			"{\"resultCode\":\"22\"} | 외부 API 오류 코드 22",
+			"<html>error</html> | XML 응답에서 전체 건수 경로를 찾을 수 없습니다. totalCountPath: totalCount",
+			"'' | External API 응답 데이터가 없어 전체 건수를 확인할 수 없습니다."
+	})
+	void pagingResponseWithoutTotalCountIsRecordedAsFailure(String errorBody, String expectedMessage) {
 
 		// 1. 1페이지는 정상이고 2페이지는 HTTP 200으로 오류 본문을 받는 페이징 실행을 준비한다.
 		when(executionLogMapper.findExecutionById(SOURCE_ID)).thenReturn(executionLog(SOURCE_ID, null, "FAILED"));
@@ -524,9 +530,11 @@ class ExternalApiExecutionServiceTest {
 		verify(callLogService, times(1)).markSuccess(any());
 
 		ArgumentCaptor<ExternalApiCallLogDto> callCaptor = ArgumentCaptor.forClass(ExternalApiCallLogDto.class);
-		verify(callLogService).markFailed(callCaptor.capture(), eq("외부 API 응답에서 전체 건수를 확인할 수 없습니다."));
+		verify(callLogService).markFailed(callCaptor.capture(), eq(expectedMessage));
 		assertEquals(200, callCaptor.getValue().getHttpStatus());
-		assertEquals("FAILED", finishedExecution().getStatus());
+		ExternalApiExecutionLogDto finished = finishedExecution();
+		assertEquals("FAILED", finished.getStatus());
+		assertEquals(expectedMessage, finished.getErrorMessage());
 	}
 
 	private void prepareListSnapshotRun() {
