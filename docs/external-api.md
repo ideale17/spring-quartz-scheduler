@@ -181,6 +181,16 @@ RANGE는 DAY / MONTH / YEAR 단위의 반복을 지원한다. 기존 오프셋 �
 
 호출 이력에는 HTTP 상태, 실행 시간, 성공·실패 정보가 기록된다.
 
+실패 원인은 `ExternalApiErrorService`가 분류하여 실행 이력과 호출 이력의 `error_message`에 저장한다. 이 값은 화면과 텔레그램 알림에 표시된다.
+
+- 통신 오류: 원인 예외(Caused by)를 확인하여 연결 시간 초과, 응답 대기 시간 초과, 응답 본문 수신 시간 초과, 연결 실패 등으로 구분한다. 응답이 시작된 뒤 본문을 읽다가 발생한 시간 초과는 `ResourceAccessException`이 아닌 `RestClientException`으로 전달된다.
+- HTTP 오류: 상태별 설명과 상태코드를 저장한다.
+- 응답의 오류 코드: 실패한 호출의 `returnReasonCode` 또는 `resultCode`를 저장하고, 공공데이터포털 오류이면 설명을 붙인다. 알 수 없는 오류는 코드만 저장한다.
+- 직접 판단한 오류: `ExternalApiProcessException`의 메시지를 그대로 저장한다. 이 예외의 메시지에는 요청 값, 응답 원문, 인증정보를 넣지 않는다.
+- 그 외 오류: 가장 안쪽 원인의 예외 이름만 저장한다.
+
+다른 예외의 메시지와 응답 본문에는 인증정보가 포함될 수 있으므로 저장하지 않는다. 스택 트레이스는 서버 로그에서 확인한다.
+
 성공한 HTTP 응답은 Raw Data로 저장하고 `requestId` 및 `executionId`와 연결한다.
 
 `GET /external-api/call-history`는 실행 단위 이력을 조회한다.

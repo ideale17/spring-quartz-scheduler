@@ -1,8 +1,6 @@
 package com.kji.scheduler.service;
 
 import java.io.StringReader;
-import java.net.ConnectException;
-import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -52,7 +50,6 @@ import com.kji.scheduler.dto.ExternalApiResumePointDto;
 public class ExternalApiExecutionService {
 	
 	private static final Logger log = LoggerFactory.getLogger(ExternalApiExecutionService.class);
-	private static final String TOTAL_COUNT_ERROR_MESSAGE = "외부 API 응답에서 전체 건수를 확인할 수 없습니다.";
 	
 	private final RestTemplate restTemplate;
 	
@@ -63,6 +60,7 @@ public class ExternalApiExecutionService {
 	private final ExternalApiRequestLogService externalApiRequestLogService;
 	private final CollectRawDataService collectRawDataService;
 	private final ExternalApiExecutionSnapshotService externalApiExecutionSnapshotService;
+	private final ExternalApiErrorService externalApiErrorService;
 	
 	private final ObjectMapper objectMapper;
 	
@@ -77,6 +75,7 @@ public class ExternalApiExecutionService {
 			ExternalApiRequestLogService externalApiRequestLogService,
 			CollectRawDataService collectRawDataService,
 			ExternalApiExecutionSnapshotService externalApiExecutionSnapshotService,
+			ExternalApiErrorService externalApiErrorService,
 			ObjectMapper objectMapper,
 			@Value("${external-api.max-total-request-count}") int maxTotalRequestCount) {
 		this.externalApiService = externalApiService;
@@ -87,6 +86,7 @@ public class ExternalApiExecutionService {
 		this.externalApiRequestLogService = externalApiRequestLogService;
 		this.collectRawDataService = collectRawDataService;
 		this.externalApiExecutionSnapshotService = externalApiExecutionSnapshotService;
+		this.externalApiErrorService = externalApiErrorService;
 		this.objectMapper = objectMapper;
 		this.maxTotalRequestCount = maxTotalRequestCount;
 	}
@@ -404,7 +404,7 @@ public class ExternalApiExecutionService {
 			
 			// 4. API 사용 여부와 인증정보를 확인한다.
 			if (!"Y".equals(externalApi.getEnabled())) {
-				throw new IllegalStateException("사용 중지된 External API입니다.");
+				throw new ExternalApiProcessException("사용 중지된 External API입니다.");
 			}
 			
 			validateAuthentication(externalApi);
@@ -418,11 +418,11 @@ public class ExternalApiExecutionService {
 			
 			if (pagingEnabled) {
 				if (!"PAGE".equals(paging.getPaginationType())) {
-					throw new IllegalStateException("지원하지 않는 페이징 방식입니다.");
+					throw new ExternalApiProcessException("지원하지 않는 페이징 방식입니다.");
 				}
 				
 				if (!"TOTAL_COUNT".equals(paging.getTerminationType())) {
-					throw new IllegalStateException("지원하지 않는 페이징 종료 방식입니다.");
+					throw new ExternalApiProcessException("지원하지 않는 페이징 종료 방식입니다.");
 				}
 			}
 			
@@ -459,7 +459,7 @@ public class ExternalApiExecutionService {
 				if (!pagingEnabled) {
 					
 					if (requestSequence > maxTotalRequestCount) {
-						throw new IllegalStateException("External API 전체 최대 요청 횟수를 초과했습니다.");
+						throw new ExternalApiProcessException("External API 전체 최대 요청 횟수를 초과했습니다.");
 					}
 					
 					executeRequest(
@@ -503,16 +503,8 @@ public class ExternalApiExecutionService {
 			
 		} catch (Exception e) {
 			
-			// 10. 기존 오류 메시지 생성 방식을 유지한다.
-			String errorMessage;
-			
-			if (e instanceof RestClientResponseException httpException) {
-				errorMessage = buildHttpErrorMessage(httpException);
-			} else if (e instanceof ResourceAccessException accessException) {
-				errorMessage = buildResourceAccessErrorMessage(accessException);
-			} else {
-				errorMessage = buildErrorMessage(e);
-			}
+			// 10. 오류 원인을 분류하여 실행 이력에 저장한다.
+			String errorMessage = externalApiErrorService.buildErrorMessage(e);
 			
 			externalApiExecutionLogService.markFailed(executionLog, errorMessage);
 			throw e;
@@ -607,7 +599,7 @@ public class ExternalApiExecutionService {
 			}
 		}
 		
-		throw new IllegalStateException("External API 호출 결과를 확인할 수 없습니다.");
+		throw new ExternalApiProcessException("External API 호출 결과를 확인할 수 없습니다.");
 		
 	}
 	
@@ -663,7 +655,7 @@ public class ExternalApiExecutionService {
 			
 			// 4. 리다이렉트 응답은 허용하지 않는다.
 			if (response.getStatusCode().is3xxRedirection()) {
-				throw new IllegalStateException("외부 API 리다이렉트 응답은 허용하지 않습니다.");
+				throw new ExternalApiProcessException("외부 API 리다이렉트 응답은 허용하지 않습니다.");
 			}
 			
 			// 5. 페이징 응답은 전체 건수가 있어야 정상 응답으로 보고 원본을 저장한다.
@@ -711,7 +703,7 @@ public class ExternalApiExecutionService {
 			
 			// 10. HTTP 오류 응답 정보를 저장한다.
 			long runMillis = (System.nanoTime() - startTime) / 1_000_000;
-			String errorMessage = buildHttpErrorMessage(e);
+			String errorMessage = externalApiErrorService.buildErrorMessage(e);
 			
 			callLog.setHttpStatus(e.getStatusCode().value());
 			callLog.setRunMillis(runMillis);
@@ -734,7 +726,7 @@ public class ExternalApiExecutionService {
 			
 			// 11. External API 통신 오류 정보를 저장한다.
 			long runMillis = (System.nanoTime() - startTime) / 1_000_000;
-			String errorMessage = buildResourceAccessErrorMessage(e);
+			String errorMessage = externalApiErrorService.buildErrorMessage(e);
 			
 			callLog.setRunMillis(runMillis);
 			
@@ -754,7 +746,7 @@ public class ExternalApiExecutionService {
 			
 			// 12. External API 호출 중 발생한 오류 정보를 저장한다.
 			long runMillis = (System.nanoTime() - startTime) / 1_000_000;
-			String errorMessage = buildErrorMessage(e);
+			String errorMessage = externalApiErrorService.buildErrorMessage(e);
 			
 			callLog.setRunMillis(runMillis);
 			
@@ -812,7 +804,7 @@ public class ExternalApiExecutionService {
 			
 			// 4. 전체 실행의 최대 요청 횟수를 확인한다.
 			if (requestSequence > maxTotalRequestCount) {
-				throw new IllegalStateException("External API 전체 최대 요청 횟수를 초과했습니다.");
+				throw new ExternalApiProcessException("External API 전체 최대 요청 횟수를 초과했습니다.");
 			}
 			
 			// 5. 현재 페이지 호출용 파라미터를 복사한다.
@@ -863,7 +855,7 @@ public class ExternalApiExecutionService {
 		}
 		
 		// 13. 최대 요청 횟수 안에 페이징이 종료되지 않으면 예외를 발생시킨다.
-		throw new IllegalStateException(
+		throw new ExternalApiProcessException(
 				"External API 페이징 최대 요청 횟수를 초과했습니다. "
 						+ "externalApiId: " + externalApi.getExternalApiId()
 						+ ", maxRequestCount: " + paging.getMaxRequestCount()
@@ -893,7 +885,7 @@ public class ExternalApiExecutionService {
 				bodyParams.put(paging.getPageParamName(), String.valueOf(currentPage));
 				
 			default ->
-				throw new IllegalStateException("지원하지 않는 페이지 번호 파라미터 위치입니다. location: " + paging.getPageParamLocation());
+				throw new ExternalApiProcessException("지원하지 않는 페이지 번호 파라미터 위치입니다. location: " + paging.getPageParamLocation());
 		}
 		
 		// 2. 페이지 크기 파라미터를 적용한다.
@@ -905,7 +897,7 @@ public class ExternalApiExecutionService {
 				bodyParams.put(paging.getSizeParamName(), String.valueOf(paging.getPageSize()));
 				
 			default ->
-				throw new IllegalStateException("지원하지 않는 페이지 크기 파라미터 위치입니다. location: " + paging.getSizeParamLocation());
+				throw new ExternalApiProcessException("지원하지 않는 페이지 크기 파라미터 위치입니다. location: " + paging.getSizeParamLocation());
 		}
 		
 	}
@@ -915,15 +907,22 @@ public class ExternalApiExecutionService {
 	 *
 	 * @param responseBody External API 응답 본문
 	 * @param totalCountPath 점(.)으로 구분된 전체 건수 조회 경로
-	 * @throws IllegalStateException 전체 건수를 읽을 수 없는 경우
+	 * @throws ExternalApiProcessException 전체 건수를 읽을 수 없는 경우. 응답에 오류 코드가 있으면 메시지로 사용한다.
 	 */
 	private void validateTotalCount(String responseBody, String totalCountPath) {
 		
 		try {
 			extractTotalCount(responseBody, totalCountPath);
 			
-		} catch (IllegalStateException e) {
-			throw new IllegalStateException(TOTAL_COUNT_ERROR_MESSAGE, e);
+		} catch (ExternalApiProcessException e) {
+			
+			String responseErrorMessage = externalApiErrorService.findResponseErrorMessage(responseBody);
+			
+			if (responseErrorMessage != null) {
+				throw new ExternalApiProcessException(responseErrorMessage, e);
+			}
+			
+			throw e;
 		}
 	}
 	
@@ -938,11 +937,11 @@ public class ExternalApiExecutionService {
 		
 		// 1. 응답 데이터와 전체 건수 경로를 확인한다.
 		if (responseBody == null || responseBody.isBlank()) {
-			throw new IllegalStateException("External API 응답 데이터가 없어 전체 건수를 확인할 수 없습니다.");
+			throw new ExternalApiProcessException("External API 응답 데이터가 없어 전체 건수를 확인할 수 없습니다.");
 		}
 		
 		if (totalCountPath == null || totalCountPath.isBlank()) {
-			throw new IllegalStateException("전체 건수 조회 경로가 설정되지 않았습니다.");
+			throw new ExternalApiProcessException("전체 건수 조회 경로가 설정되지 않았습니다.");
 		}
 		
 		String trimmedBody = responseBody.trim();
@@ -957,7 +956,7 @@ public class ExternalApiExecutionService {
 			return extractXmlTotalCount(trimmedBody, totalCountPath);
 		}
 		
-		throw new IllegalStateException("지원하지 않는 External API 응답 형식입니다.");
+		throw new ExternalApiProcessException("지원하지 않는 External API 응답 형식입니다.");
 		
 	}
 	
@@ -980,7 +979,7 @@ public class ExternalApiExecutionService {
 				currentNode = currentNode.path(path);
 				
 				if (currentNode.isMissingNode() || currentNode.isNull()) {
-					throw new IllegalStateException("JSON 응답에서 전체 건수 경로를 찾을 수 없습니다. totalCountPath: " + totalCountPath);
+					throw new ExternalApiProcessException("JSON 응답에서 전체 건수 경로를 찾을 수 없습니다. totalCountPath: " + totalCountPath);
 				}
 			}
 			
@@ -991,7 +990,7 @@ public class ExternalApiExecutionService {
 			throw e;
 			
 		} catch (Exception e) {
-			throw new IllegalStateException("JSON 응답의 전체 건수 조회에 실패했습니다. totalCountPath: " + totalCountPath, e);
+			throw new ExternalApiProcessException("JSON 응답의 전체 건수 조회에 실패했습니다. totalCountPath: " + totalCountPath, e);
 		}
 		
 	}
@@ -1027,7 +1026,7 @@ public class ExternalApiExecutionService {
 					.evaluate(xpathExpression, document, XPathConstants.STRING);
 			
 			if (totalCountValue == null || totalCountValue.isBlank()) {
-				throw new IllegalStateException("XML 응답에서 전체 건수 경로를 찾을 수 없습니다. totalCountPath: " + totalCountPath);
+				throw new ExternalApiProcessException("XML 응답에서 전체 건수 경로를 찾을 수 없습니다. totalCountPath: " + totalCountPath);
 			}
 			
 			// 4. 전체 건수를 숫자로 변환한다.
@@ -1037,7 +1036,7 @@ public class ExternalApiExecutionService {
 			throw e;
 			
 		} catch (Exception e) {
-			throw new IllegalStateException("XML 응답의 전체 건수 조회에 실패했습니다. totalCountPath: " + totalCountPath, e);
+			throw new ExternalApiProcessException("XML 응답의 전체 건수 조회에 실패했습니다. totalCountPath: " + totalCountPath, e);
 		}
 		
 	}
@@ -1065,13 +1064,13 @@ public class ExternalApiExecutionService {
 	        	
 	        	// 1. API Key 전달 위치가 설정되어 있는지 확인한다.
 	            if (authLocation == null || authLocation.isBlank()) {
-	                throw new IllegalStateException("API Key 전달 위치가 설정되지 않았습니다. externalApiId: " + externalApi.getExternalApiId());
+	                throw new ExternalApiProcessException("API Key 전달 위치가 설정되지 않았습니다. externalApiId: " + externalApi.getExternalApiId());
 	            }
 	            
 	            // 2. 지원하는 API Key 전달 위치인지 확인한다.
 	            if (!"HEADER".equals(authLocation) && !"QUERY".equals(authLocation)) {
 
-	                throw new IllegalStateException(
+	                throw new ExternalApiProcessException(
 	                        "지원하지 않는 API Key 전달 위치입니다. authLocation: "
 	                                + authLocation
 	                                + ", externalApiId: "
@@ -1085,7 +1084,7 @@ public class ExternalApiExecutionService {
 	                    || externalApi.getAuthValue() == null
 	                    || externalApi.getAuthValue().isBlank()) {
 	            	
-	                throw new IllegalStateException("API Key 인증 설정이 올바르지 않습니다. externalApiId: " + externalApi.getExternalApiId());
+	                throw new ExternalApiProcessException("API Key 인증 설정이 올바르지 않습니다. externalApiId: " + externalApi.getExternalApiId());
 	            }
 	            
 	        }
@@ -1094,7 +1093,7 @@ public class ExternalApiExecutionService {
 	        	
 	        	// 1. Bearer Token 값이 설정되어 있는지 확인한다.
 	            if (externalApi.getAuthValue() == null || externalApi.getAuthValue().isBlank()) {
-	                throw new IllegalStateException("Bearer Token이 설정되지 않았습니다. externalApiId: " + externalApi.getExternalApiId());
+	                throw new ExternalApiProcessException("Bearer Token이 설정되지 않았습니다. externalApiId: " + externalApi.getExternalApiId());
 	            }
 	            
 	        }
@@ -1103,17 +1102,17 @@ public class ExternalApiExecutionService {
 	        	
 	        	// 1. 사용자명이 설정되어 있는지 확인한다.
 	            if (externalApi.getAuthUsername() == null || externalApi.getAuthUsername().isBlank()) {
-	                throw new IllegalStateException("Basic Auth 사용자명이 설정되지 않았습니다. externalApiId: " + externalApi.getExternalApiId());
+	                throw new ExternalApiProcessException("Basic Auth 사용자명이 설정되지 않았습니다. externalApiId: " + externalApi.getExternalApiId());
 	            }
 	            
 	            // 2. 비밀번호가 설정되어 있는지 확인한다.
 	            if (externalApi.getAuthPassword() == null || externalApi.getAuthPassword().isBlank()) {
-	                throw new IllegalStateException("Basic Auth 비밀번호가 설정되지 않았습니다. externalApiId: " + externalApi.getExternalApiId());
+	                throw new ExternalApiProcessException("Basic Auth 비밀번호가 설정되지 않았습니다. externalApiId: " + externalApi.getExternalApiId());
 	            }
 	            
 	        }
 	        
-	        default -> throw new IllegalStateException("지원하지 않는 External API 인증 방식입니다. authType: " + authType);
+	        default -> throw new ExternalApiProcessException("지원하지 않는 External API 인증 방식입니다. authType: " + authType);
 	    }
 	    
 	}
@@ -1203,90 +1202,9 @@ public class ExternalApiExecutionService {
 			
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
-			throw new IllegalStateException("External API 재시도 대기 중 인터럽트가 발생했습니다.", e);
+			throw new ExternalApiProcessException("External API 재시도 대기 중 인터럽트가 발생했습니다.", e);
 		}
 		
-	}
-	
-	/**
-	 * HTTP 오류 응답의 저장용 메시지를 생성한다.
-	 *
-	 * @param e External API HTTP 오류 응답 예외
-	 * @return HTTP 상태에 대응하는 저장용 오류 메시지
-	 */
-	private String buildHttpErrorMessage(RestClientResponseException e) {
-		int statusCode = e.getStatusCode().value();
-		
-		return switch (statusCode) {
-			case 400 -> "외부 API 요청 정보 오류";
-			case 401 -> "외부 API 인증 실패";
-			case 403 -> "외부 API 접근 권한 없음";
-			case 404 -> "외부 API 요청 대상 없음";
-			case 408 -> "외부 API 요청 시간 초과";
-			case 429 -> "외부 API 호출 한도 초과";
-			case 502 -> "외부 API 게이트웨이 오류";
-			case 503 -> "외부 API 서비스 사용 불가";
-			case 504 -> "외부 API 응답 시간 초과";
-			default -> {
-				if (e.getStatusCode().is4xxClientError()) {
-					yield "외부 API 요청 오류";
-				}
-				
-				if (e.getStatusCode().is5xxServerError()) {
-					yield "외부 API 서버 오류";
-				}
-				
-				yield "외부 API 호출 실패";
-			}
-		};
-	}
-	
-	/**
-	 * External API 통신 오류의 저장용 메시지를 생성한다.
-	 *
-	 * @param e External API 통신 중 발생한 접근 예외
-	 * @return 통신 오류 원인에 대응하는 저장용 오류 메시지
-	 */
-	private String buildResourceAccessErrorMessage(ResourceAccessException e) {
-		
-		Throwable cause = e.getCause();
-		
-		while (cause != null) {
-			if (cause instanceof SocketTimeoutException) {
-				return "외부 API 응답 시간 초과";
-			}
-			
-			if (cause instanceof ConnectException) {
-				return "외부 API 연결 실패";
-			}
-			
-			cause = cause.getCause();
-		}
-		
-		return "외부 API 통신 오류";
-	}
-	
-	/**
-	 * 일반 오류의 저장용 메시지를 생성한다.
-	 *
-	 * @param e External API 호출 중 발생한 일반 예외
-	 * @return 리다이렉트 차단, 전체 건수 확인 실패 메시지 또는 예외 유형을 포함한 저장용 오류 메시지
-	 */
-	private String buildErrorMessage(Exception e) {
-		
-		// 1. 리다이렉트 차단 오류를 구분한다.
-		if (e instanceof IllegalStateException
-				&& "외부 API 리다이렉트 응답은 허용하지 않습니다.".equals(e.getMessage())) {
-			return "외부 API 리다이렉트 응답은 허용하지 않습니다.";
-		}
-		
-		// 2. 전체 건수를 읽을 수 없는 응답을 구분한다.
-		if (e instanceof IllegalStateException && TOTAL_COUNT_ERROR_MESSAGE.equals(e.getMessage())) {
-			return TOTAL_COUNT_ERROR_MESSAGE;
-		}
-		
-		// 3. 그 외 예외는 원본 메시지를 저장하지 않는다.
-		return "외부 API 처리 오류 (" + e.getClass().getSimpleName() + ")";
 	}
 	
 	/**
