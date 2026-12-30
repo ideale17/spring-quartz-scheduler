@@ -6,6 +6,8 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import com.kji.scheduler.dto.ExternalApiCallAttemptDetailDto;
+import com.kji.scheduler.dto.ExternalApiCallAttemptPageDto;
+import com.kji.scheduler.dto.ExternalApiCallAttemptSearchDto;
 import com.kji.scheduler.dto.ExternalApiCallHistoryDto;
 import com.kji.scheduler.dto.ExternalApiCallHistorySearchDto;
 import com.kji.scheduler.dto.ExternalApiCallHistorySummaryDto;
@@ -63,12 +65,20 @@ public interface ExternalApiCallLogMapper {
 	long countCallHistorySummary(ExternalApiCallHistorySearchDto searchDto);
 	
 	/**
-	 * 실행 식별자를 조건으로 호출 시도 이력을 요청 순번과 시도 횟수순으로 조회한다.
+	 * 검색 조건과 페이징 정보로 호출 시도 이력을 요청 순번과 시도 횟수순으로 조회한다.
+	 *
+	 * @param searchDto 실행 식별자, 실패만 조회 여부와 페이징 정보
+	 * @return 해당 페이지의 호출 시도 이력 목록
+	 */
+	List<ExternalApiCallHistoryDto> findCallHistoryDetail(ExternalApiCallAttemptSearchDto searchDto);
+	
+	/**
+	 * 실행 식별자를 조건으로 호출 시도의 전체 건수와 실패 건수를 조회한다.
 	 *
 	 * @param executionId 조회 대상 External API 실행 식별자
-	 * @return 해당 실행의 호출 시도 이력 목록
+	 * @return 전체 건수와 실패 건수를 담은 페이지 정보
 	 */
-	List<ExternalApiCallHistoryDto> findCallHistoryDetail(@Param("executionId") String executionId);
+	ExternalApiCallAttemptPageDto countCallHistoryDetail(@Param("executionId") String executionId);
 	
 	/**
 	 * 호출 시도 식별자로 HTTP 호출 결과와 실제 요청 정보를 조회한다.

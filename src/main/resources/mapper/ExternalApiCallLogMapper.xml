@@ -247,7 +247,9 @@
 	</select>
 	
 	<!-- External API 실행별 호출 시도 이력 조회 -->
-	<select id="findCallHistoryDetail" resultType="com.kji.scheduler.dto.ExternalApiCallHistoryDto">
+	<select id="findCallHistoryDetail"
+			parameterType="com.kji.scheduler.dto.ExternalApiCallAttemptSearchDto"
+			resultType="com.kji.scheduler.dto.ExternalApiCallHistoryDto">
 		SELECT
 			L.API_CALL_LOG_ID,
 			L.EXTERNAL_API_ID,
@@ -271,8 +273,23 @@
 		LEFT JOIN SCHED_EXTERNAL_API_REQUEST R
 		  ON L.REQUEST_ID = R.REQUEST_ID
 		WHERE L.EXECUTION_ID = #{executionId}
+		<if test="failedOnly">
+			AND L.STATUS = 'FAILED'
+		</if>
 		ORDER BY L.REQUEST_SEQUENCE,
-		         L.ATTEMPT_NO
+		         L.ATTEMPT_NO,
+		         L.API_CALL_LOG_ID
+		OFFSET #{offset} ROWS
+		FETCH NEXT #{size} ROWS ONLY
+	</select>
+	
+	<!-- External API 실행별 호출 시도 전체 건수와 실패 건수 조회 -->
+	<select id="countCallHistoryDetail" resultType="com.kji.scheduler.dto.ExternalApiCallAttemptPageDto">
+		SELECT
+			COUNT(*) AS TOTAL_COUNT,
+			COUNT(*) FILTER (WHERE STATUS = 'FAILED') AS FAILED_COUNT
+		FROM SCHED_EXTERNAL_API_CALL_LOG
+		WHERE EXECUTION_ID = #{executionId}
 	</select>
 	
 	<!-- External API 호출 시도 상세 정보 조회 -->
