@@ -9,7 +9,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.kji.scheduler.dto.ExternalApiCallAttemptDetailDto;
-import com.kji.scheduler.dto.ExternalApiCallHistoryDto;
+import com.kji.scheduler.dto.ExternalApiCallAttemptPageDto;
+import com.kji.scheduler.dto.ExternalApiCallAttemptSearchDto;
 import com.kji.scheduler.dto.ExternalApiCallHistoryPageDto;
 import com.kji.scheduler.dto.ExternalApiCallHistorySearchDto;
 import com.kji.scheduler.dto.ExternalApiCallHistorySummaryDto;
@@ -107,20 +108,36 @@ public class ExternalApiCallLogService {
 	}
 	
 	/**
-	 * External API 실행별 호출 시도 이력을 조회한다.
+	 * External API 실행별 호출 시도 이력을 페이지 단위로 조회한다.
 	 *
-	 * @param executionId External API 실행 식별자
-	 * @return 해당 실행의 호출 시도 이력 목록
+	 * @param searchDto 실행 식별자, 실패만 조회 여부와 페이징 정보
+	 * @return 해당 페이지의 호출 시도 이력과 실행 전체의 호출 시도 건수, 실패 건수
+	 * @throws IllegalArgumentException 실행 식별자 또는 페이징 정보가 올바르지 않은 경우
 	 */
-	public List<ExternalApiCallHistoryDto> getCallHistoryDetail(String executionId) {
+	public ExternalApiCallAttemptPageDto getCallHistoryDetail(ExternalApiCallAttemptSearchDto searchDto) {
 		
-		// 1. 실행 식별자를 검증한다.
-		if (executionId == null || executionId.isBlank()) {
+		// 1. 실행 식별자와 페이징 정보를 검증한다.
+		if (searchDto.getExecutionId() == null || searchDto.getExecutionId().isBlank()) {
 			throw new IllegalArgumentException("External API 실행 식별자는 필수입니다.");
 		}
 		
-		// 2. 실행 식별자로 각 호출 시도 이력을 조회한다.
-		return mapper.findCallHistoryDetail(executionId);
+		if (searchDto.getPage() < 1) {
+			throw new IllegalArgumentException("페이지 번호는 1 이상이어야 합니다.");
+		}
+		
+		if (searchDto.getSize() < 1 || searchDto.getSize() > 100) {
+			throw new IllegalArgumentException("페이지당 조회 건수는 1~100 사이여야 합니다.");
+		}
+		
+		// 2. 실행 전체의 호출 시도 건수와 실패 건수를 조회한다.
+		ExternalApiCallAttemptPageDto pageDto = mapper.countCallHistoryDetail(searchDto.getExecutionId());
+		
+		// 3. 해당 페이지의 호출 시도 이력을 조회한다.
+		pageDto.setContent(mapper.findCallHistoryDetail(searchDto));
+		pageDto.setPage(searchDto.getPage());
+		pageDto.setSize(searchDto.getSize());
+		
+		return pageDto;
 	}
 	
 

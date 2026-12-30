@@ -211,6 +211,14 @@ RANGE는 DAY / MONTH / YEAR 단위의 반복을 지원한다. 기존 오프셋 �
 
 응답에는 재처리 방식(`reprocessMode`: `RESTART`, `RESUME`, 일반 실행은 null)과 재처리 원본 실행(`sourceExecutionId`)이 포함된다. 화면의 '실행 구분'(스케줄/즉시, `fireInstanceId`)과 '재처리'(`reprocessMode`)는 서로 다른 기준이므로 별도 열로 표시한다.
 
+`GET /external-api/call-history/detail`은 한 실행의 호출 시도 이력을 페이지 단위로 조회한다.
+
+- `executionId`: 조회할 실행 식별자(필수)
+- `failedOnly`: `true`이면 실패한 호출 시도만 조회한다. 기본값은 `false`이다.
+- `page`, `size`: 페이지 번호(기본 1)와 페이지당 건수(기본 50, 최대 100)
+
+응답의 `totalCount`와 `failedCount`는 `failedOnly`와 관계없이 실행 전체의 호출 시도 건수와 실패 건수이다.
+
 `GET /external-api/call-history/status`는 `executionIds`로 지정한 실행(최대 100건)의 상태, 오류 메시지, 요청 수, 마지막 조합 순번을 조회한다. 실행 이력 화면은 진행 중인 실행이 있을 때만 이 API를 반복 조회한다. 목록 조회는 전체 호출 이력을 집계하므로 반복 조회에 사용하지 않는다.
 
 ## 8. 실행 스냅샷 및 재처리

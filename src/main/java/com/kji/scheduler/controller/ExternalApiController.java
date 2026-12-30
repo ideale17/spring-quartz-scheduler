@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.kji.scheduler.dto.ExternalApiAuthDto;
 import com.kji.scheduler.dto.ExternalApiBasicDto;
+import com.kji.scheduler.dto.ExternalApiCallAttemptSearchDto;
 import com.kji.scheduler.dto.ExternalApiCallHistorySearchDto;
 import com.kji.scheduler.dto.ExternalApiPagingDto;
 import com.kji.scheduler.dto.ExternalApiParamDto;
@@ -418,16 +419,16 @@ public class ExternalApiController {
 	/**
 	 * External API 실행별 호출 시도 이력 조회 요청을 처리한다.
 	 *
-	 * @param executionId External API 실행 식별자
-	 * @return 호출 시도 이력 목록 또는 오류 메시지를 담은 HTTP 응답
+	 * @param searchDto 실행 식별자, 실패만 조회 여부와 페이징 정보
+	 * @return 페이지 정보를 포함한 호출 시도 이력 또는 오류 메시지를 담은 HTTP 응답
 	 */
 	@GetMapping("/call-history/detail")
-	public ResponseEntity<?> getExternalApiCallHistoryDetail(@RequestParam(name = "executionId") String executionId) {
+	public ResponseEntity<?> getExternalApiCallHistoryDetail(ExternalApiCallAttemptSearchDto searchDto) {
 		
 		try {
 			
-			// 1. 실행 식별자로 External API 호출 시도 이력을 조회한다.
-			return ResponseEntity.ok(externalApiCallLogService.getCallHistoryDetail(executionId));
+			// 1. 실행 식별자와 페이징 정보로 External API 호출 시도 이력을 조회한다.
+			return ResponseEntity.ok(externalApiCallLogService.getCallHistoryDetail(searchDto));
 			
 		} catch (IllegalArgumentException e) {
 			return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
