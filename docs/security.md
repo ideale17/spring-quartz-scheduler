@@ -128,6 +128,7 @@ Spring Security의 역할 기반 접근 제어를 사용한다.
 - `POST /transform-rule/add`: 가공 규칙 등록
 - `PUT /transform-rule/update`: 가공 규칙 수정
 - `POST /transform-task/add`: 가공 대상 등록
+- `POST /transform-task/retry`: 실패한 가공 작업 재가공
 - `POST /ai-analysis/execute`: AI 분석 실행
 - `POST /ai-analysis/real-estate/explain`: 아파트 매매 집계 AI 해설 생성
 

@@ -119,6 +119,14 @@
 	       AND STATUS IN ('PENDING', 'RUNNING', 'SUCCESS')
 	</select>
 	
+	<!-- 재가공 중복 등록을 막기 위한 Raw Data 잠금 -->
+	<select id="lockRawDataForRetry" resultType="long" useCache="false" flushCache="true">
+	    SELECT EXTERNAL_API_ID
+	      FROM SCHED_COLLECT_RAW_DATA
+	     WHERE RAW_DATA_ID = #{rawDataId}
+	       FOR UPDATE
+	</select>
+	
 	<!-- 가공 작업 성공 -->
 	<update id="markSuccess">
 	    UPDATE SCHED_TRANSFORM_TASK

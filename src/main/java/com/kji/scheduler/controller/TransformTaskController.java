@@ -55,6 +55,34 @@ public class TransformTaskController {
 	}
 	
 	/**
+	 * 실패한 가공 작업의 재가공 요청을 처리한다.
+	 *
+	 * @param transformTaskId 실패한 가공 작업 식별자
+	 * @return 새로 등록된 가공 작업 식별자 또는 오류 메시지를 담은 HTTP 응답
+	 */
+	@PostMapping("/retry")
+	public ResponseEntity<?> retryTransformTask(@RequestParam(name = "transformTaskId") Long transformTaskId) {
+		
+		try {
+			
+			// 1. 실패한 작업의 원본을 현재 규칙 버전의 새 가공 작업으로 등록한다.
+			Long newTransformTaskId = transformTaskService.retryTransformTask(transformTaskId);
+			
+			// 2. 새로 등록된 작업 식별자를 반환한다.
+			return ResponseEntity.ok(newTransformTaskId);
+			
+		} catch (IllegalArgumentException e) {
+			return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
+			
+		} catch (IllegalStateException e) {
+			return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
+			
+		} catch (Exception e) {
+			return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("재가공 작업 등록 중 오류가 발생했습니다.");
+		}
+	}
+	
+	/**
 	 * Raw Data의 가공 작업 이력 조회 요청을 처리한다.
 	 *
 	 * @param rawDataId Raw Data 식별자

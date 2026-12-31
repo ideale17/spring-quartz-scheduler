@@ -38,7 +38,7 @@ class TransformResultMapperTest {
 				statement.execute("""
 						CREATE TABLE SCHED_EXTERNAL_API (EXTERNAL_API_ID BIGINT PRIMARY KEY, API_NAME VARCHAR(50));
 						CREATE TABLE SCHED_COLLECT_RAW_DATA (RAW_DATA_ID BIGINT PRIMARY KEY, EXTERNAL_API_ID BIGINT);
-						CREATE TABLE SCHED_TRANSFORM_RULE (TRANSFORM_RULE_ID BIGINT PRIMARY KEY, RULE_NAME VARCHAR(50));
+						CREATE TABLE SCHED_TRANSFORM_RULE (TRANSFORM_RULE_ID BIGINT PRIMARY KEY, RULE_NAME VARCHAR(50), CURRENT_VERSION INT);
 						CREATE TABLE SCHED_TRANSFORM_RULE_VERSION (
 						    TRANSFORM_RULE_VERSION_ID BIGINT PRIMARY KEY, TRANSFORM_RULE_ID BIGINT, VERSION_NO INT,
 						    DATA_FORMAT VARCHAR(10)
@@ -53,7 +53,7 @@ class TransformResultMapperTest {
 						);
 						INSERT INTO SCHED_EXTERNAL_API VALUES (1, 'API One'), (2, 'API Two');
 						INSERT INTO SCHED_COLLECT_RAW_DATA VALUES (10, 1), (20, 2);
-						INSERT INTO SCHED_TRANSFORM_RULE VALUES (11, 'Rule');
+						INSERT INTO SCHED_TRANSFORM_RULE VALUES (11, 'Rule', 2);
 						INSERT INTO SCHED_TRANSFORM_RULE_VERSION VALUES (101, 11, 1, 'XML'), (102, 11, 2, 'XML');
 						INSERT INTO SCHED_TRANSFORM_TASK VALUES
 						    (1, 10, 101, 'MANUAL', 'FAILED', 'Missing field', '2026-11-30 23:00:00', '2026-12-01 08:00:00', '2026-12-01 08:10:00'),
@@ -94,7 +94,19 @@ class TransformResultMapperTest {
 				assertThat(item.getTransformResultId()).isNull();
 				assertThat(item.getErrorMessage()).isEqualTo("Missing field");
 				assertThat(item.getVersionNo()).isEqualTo(1);
+				assertThat(item.getCurrentVersionNo()).isEqualTo(2);
 			});
+
+			// 현재 버전 작업이 모두 실패했으면 재가공할 수 있고, 대기 이상이면 이미 재가공한 건이다.
+			assertThat(mapper.findTransformResultList(search, null, null))
+					.extracting(TransformResultListDto::getReprocessedYn).containsExactly("Y", "Y");
+			try (Statement statement = session.getConnection().createStatement()) {
+				statement.execute("UPDATE SCHED_TRANSFORM_TASK SET STATUS = 'FAILED' WHERE TRANSFORM_TASK_ID = 2");
+			}
+			session.clearCache();
+			search.setExternalApiId(1L);
+			assertThat(mapper.findTransformResultList(search, null, null))
+					.extracting(TransformResultListDto::getReprocessedYn).containsExactly("N", "N");
 
 			search.setExternalApiId(2L);
 			assertThat(mapper.findTransformResultList(search, startAt, endAt)).isEmpty();

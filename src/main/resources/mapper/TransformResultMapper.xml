@@ -65,10 +65,26 @@
 	           V.TRANSFORM_RULE_ID,
 	           U.RULE_NAME,
 	           V.VERSION_NO,
+	           U.CURRENT_VERSION AS CURRENT_VERSION_NO,
 	           V.DATA_FORMAT,
 	           T.STATUS,
 	           T.REQUEST_TYPE,
 	           T.ERROR_MESSAGE,
+	           <!-- 실패한 원본이 현재 규칙 버전으로 대기, 실행 중이거나 성공했으면 이미 재가공한 건이다. -->
+	           CASE
+	               WHEN T.STATUS = 'FAILED'
+	                AND EXISTS (
+	                    SELECT 1
+	                      FROM SCHED_TRANSFORM_TASK RT
+	                     INNER JOIN SCHED_TRANSFORM_RULE_VERSION RV
+	                        ON RT.TRANSFORM_RULE_VERSION_ID = RV.TRANSFORM_RULE_VERSION_ID
+	                     WHERE RT.RAW_DATA_ID = T.RAW_DATA_ID
+	                       AND RV.TRANSFORM_RULE_ID = U.TRANSFORM_RULE_ID
+	                       AND RV.VERSION_NO = U.CURRENT_VERSION
+	                       AND RT.STATUS IN ('PENDING', 'RUNNING', 'SUCCESS')
+	                ) THEN 'Y'
+	               ELSE 'N'
+	           END AS REPROCESSED_YN,
 	           COALESCE(T.FINISHED_AT, T.STARTED_AT, T.CREATED_AT) AS PROCESSED_AT,
 	           R.CREATED_AT
 	    <include refid="transformResultListFromWhere" />

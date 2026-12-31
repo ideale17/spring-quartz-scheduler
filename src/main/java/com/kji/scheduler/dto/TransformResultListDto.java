@@ -18,10 +18,12 @@ public class TransformResultListDto {
 	private Long transformRuleId;
 	private String ruleName;
 	private Integer versionNo;
+	private Integer currentVersionNo;
 	private String dataFormat;
 	private String status;
 	private String requestType;
 	private String errorMessage;
+	private String reprocessedYn;
 	private LocalDateTime processedAt;
 	private LocalDateTime createdAt;
 	

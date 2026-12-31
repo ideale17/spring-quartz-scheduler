@@ -97,8 +97,8 @@ public class SecurityConfig {
 					.requestMatchers(HttpMethod.POST, "/transform-rule/add").hasRole("ADMIN")
 					.requestMatchers(HttpMethod.PUT, "/transform-rule/update").hasRole("ADMIN")
 					
-					// 5. 가공 대상 등록은 관리자만 허용한다.
-					.requestMatchers(HttpMethod.POST, "/transform-task/add").hasRole("ADMIN")
+					// 5. 가공 대상 등록과 실패 건 재가공은 관리자만 허용한다.
+					.requestMatchers(HttpMethod.POST, "/transform-task/add", "/transform-task/retry").hasRole("ADMIN")
 					
 					// 6. AI 분석 실행은 관리자만 허용한다.
 					.requestMatchers(HttpMethod.POST, "/ai-analysis/execute", "/ai-analysis/real-estate/explain").hasRole("ADMIN")

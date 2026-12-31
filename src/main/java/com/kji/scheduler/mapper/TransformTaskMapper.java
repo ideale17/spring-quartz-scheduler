@@ -54,6 +54,14 @@ public interface TransformTaskMapper {
 			@Param("transformRuleVersionId") Long transformRuleVersionId);
 	
 	/**
+	 * 재가공 중복 등록을 막기 위해 Raw Data를 잠근다.
+	 *
+	 * @param rawDataId Raw Data 식별자
+	 * @return Raw Data를 수집한 External API 식별자
+	 */
+	Long lockRawDataForRetry(@Param("rawDataId") Long rawDataId);
+	
+	/**
 	 * 가공 작업을 성공 상태로 변경한다.
 	 *
 	 * @param transformTaskId 가공 작업 식별자
