@@ -217,7 +217,8 @@ public class AnalysisLoadService {
 	}
 	
 	/**
-	 * 실패한 적재 작업을 적재 모델의 현재 버전으로 다시 적재하도록 대기 상태로 등록한다.
+	 * 실패한 적재 작업을 저장된 가공 결과로 다시 적재하도록 대기 상태로 등록한다.
+	 * 적재 모델은 현재 버전을 쓰고, 현재 버전의 가공 규칙 버전이 다르면 실패했을 때의 버전을 쓴다.
 	 * 적재 저장은 한 트랜잭션이라 실패한 작업이 대상 테이블에 남긴 행은 없다.
 	 *
 	 * @param analysisLoadSourceId 실패한 적재 작업 식별자
@@ -263,22 +264,18 @@ public class AnalysisLoadService {
 					source.getModelName()));
 		}
 		
-		// 5. 저장된 가공 결과가 현재 적재 모델의 가공 규칙 버전과 다르면 가공부터 다시 해야 한다.
-		if (!source.getTransformRuleVersionId().equals(source.getCurrentTransformRuleVersionId())) {
-			throw new IllegalStateException(String.format(
-					"가공 결과는 규칙 v%d인데 적재 모델은 규칙 v%d를 사용해 재적재할 수 없습니다.\n"
-							+ "가공 대상 관리에서 다시 가공한 뒤 적재 대상 관리에서 등록하세요.",
-					source.getTransformRuleVersionNo(),
-					source.getCurrentTransformRuleVersionNo()));
-		}
+		// 5. 최신 적재 모델이 저장된 가공 결과와 같은 가공 규칙 버전을 쓰면 최신 버전으로 적재한다.
+		//    다른 규칙 버전에 맞춰져 있으면 이 결과를 읽을 수 없으므로 실패했을 때의 모델 버전을 그대로 쓴다.
+		boolean usesCurrentModelVersion = !source.getAnalysisModelVersionId().equals(source.getCurrentModelVersionId())
+				&& source.getTransformRuleVersionId().equals(source.getCurrentTransformRuleVersionId());
 		
-		// 6. 적재 모델 버전이 그대로면 실패한 작업을 대기로 되돌리고, 바뀌었으면 현재 버전의 새 작업을 등록한다.
-		int registeredCount = source.getAnalysisModelVersionId().equals(source.getCurrentModelVersionId())
-				? analysisLoadMapper.resetFailedLoad(analysisLoadSourceId)
-				: analysisLoadMapper.insertAnalysisLoadSource(
+		// 6. 최신 버전으로 바뀌면 새 작업을 등록하고, 버전이 그대로면 실패한 작업을 대기로 되돌린다.
+		int registeredCount = usesCurrentModelVersion
+				? analysisLoadMapper.insertAnalysisLoadSource(
 						source.getCurrentModelVersionId(),
 						source.getCurrentTransformRuleVersionId(),
-						source.getTransformResultId());
+						source.getTransformResultId())
+				: analysisLoadMapper.resetFailedLoad(analysisLoadSourceId);
 		
 		if (registeredCount != 1) {
 			throw new IllegalStateException("재적재할 가공 결과를 찾을 수 없습니다. analysisLoadSourceId: " + analysisLoadSourceId);

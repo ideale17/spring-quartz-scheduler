@@ -17,10 +17,7 @@ public class AnalysisLoadRetryDto {
 	private String modelEnabled;
 	private Long analysisModelVersionId;
 	private Long transformRuleVersionId;
-	private Integer transformRuleVersionNo;
 	private Long currentModelVersionId;
-	private Integer currentModelVersionNo;
 	private Long currentTransformRuleVersionId;
-	private Integer currentTransformRuleVersionNo;
 	
 }
