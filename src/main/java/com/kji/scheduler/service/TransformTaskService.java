@@ -200,7 +200,7 @@ public class TransformTaskService {
 		
 		// 4. 현재 버전으로 대기, 실행 중이거나 성공한 작업이 있으면 다시 등록하지 않는다.
 		if (mapper.countDuplicateTransformTask(rawDataId, transformRuleVersionId) > 0) {
-			throw new IllegalStateException("이미 재가공한 건입니다. 현재 가공 규칙 버전의 작업을 확인하세요.");
+			throw new IllegalStateException("이미 재가공한 건입니다.\n현재 가공 규칙 버전의 작업을 확인하세요.");
 		}
 		
 		// 5. 자동 적재로 이어질 적재 모델 버전을 확인한다.
@@ -251,9 +251,10 @@ public class TransformTaskService {
 					&& config.getAnalysisModelId() != null
 					&& "Y".equals(config.getAnalysisModelEnabled())) {
 				throw new IllegalStateException(String.format(
-						"가공 규칙은 v%d인데 적재 모델(%s)은 다른 버전에 연결되어 있습니다. "
-								+ "적재 모델의 가공 규칙 버전을 v%d로 변경한 뒤 다시 시도하세요.",
-						currentVersion.getVersionNo(), config.getAnalysisModelName(), currentVersion.getVersionNo()));
+						"가공 규칙은 v%d인데 적재 모델은 v%d이라 재가공할 수 없습니다.\n"
+								+ "적재 모델(%s)을 v%d로 변경한 뒤 다시 시도하세요.",
+						currentVersion.getVersionNo(), config.getAnalysisModelTransformRuleVersionNo(),
+						config.getAnalysisModelName(), currentVersion.getVersionNo()));
 			}
 		}
 		

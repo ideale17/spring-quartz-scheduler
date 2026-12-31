@@ -106,9 +106,8 @@ class TransformTaskRetryTest {
 
 		assertThatThrownBy(() -> service.retryTransformTask(TASK_ID))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("가공 규칙은 v2")
-				.hasMessageContaining("적재 모델(전월세 모델)")
-				.hasMessageContaining("v2로 변경");
+				.hasMessage("가공 규칙은 v2인데 적재 모델은 v1이라 재가공할 수 없습니다.\n"
+						+ "적재 모델(전월세 모델)을 v2로 변경한 뒤 다시 시도하세요.");
 		verify(mapper, never()).insertTransformTask(any());
 	}
 
@@ -168,6 +167,7 @@ class TransformTaskRetryTest {
 		config.setAnalysisModelId(modelId);
 		config.setAnalysisModelName("전월세 모델");
 		config.setAnalysisModelEnabled(modelEnabled);
+		config.setAnalysisModelTransformRuleVersionNo(1);
 		return config;
 	}
 }
