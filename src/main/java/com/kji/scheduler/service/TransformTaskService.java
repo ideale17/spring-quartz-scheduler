@@ -10,10 +10,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.kji.scheduler.dto.RawDataDetailDto;
+import com.kji.scheduler.dto.TransformAutoConfigDto;
 import com.kji.scheduler.dto.TransformRuleRequestDto;
+import com.kji.scheduler.dto.TransformRuleVersionDto;
 import com.kji.scheduler.dto.TransformTaskDto;
 import com.kji.scheduler.dto.TransformTaskHistoryDto;
 import com.kji.scheduler.dto.TransformTaskRequestDto;
+import com.kji.scheduler.mapper.TransformAutoConfigMapper;
+import com.kji.scheduler.mapper.TransformRuleMapper;
 import com.kji.scheduler.mapper.TransformTaskMapper;
 
 @Service
@@ -22,11 +26,20 @@ public class TransformTaskService {
 	private final TransformTaskMapper mapper;
 	private final RawDataService rawDataService;
 	private final TransformRuleService transformRuleService;
+	private final TransformRuleMapper transformRuleMapper;
+	private final TransformAutoConfigMapper transformAutoConfigMapper;
 	
-	public TransformTaskService(TransformTaskMapper mapper, RawDataService rawDataService, TransformRuleService transformRuleService) {
+	public TransformTaskService(
+			TransformTaskMapper mapper,
+			RawDataService rawDataService,
+			TransformRuleService transformRuleService,
+			TransformRuleMapper transformRuleMapper,
+			TransformAutoConfigMapper transformAutoConfigMapper) {
 		this.mapper = mapper;
 		this.rawDataService = rawDataService;
 		this.transformRuleService = transformRuleService;
+		this.transformRuleMapper = transformRuleMapper;
+		this.transformAutoConfigMapper = transformAutoConfigMapper;
 	}
 	
 	/**
@@ -131,6 +144,121 @@ public class TransformTaskService {
 		
 		// 7. 등록된 작업 식별자 목록을 반환한다.
 		return transformTaskIds;
+	}
+	
+	/**
+	 * 실패한 가공 작업의 원본을 가공 규칙의 현재 버전으로 다시 등록한다.
+	 * 실패한 작업은 이력으로 남기고 새 작업을 추가하며, 자동 적재 대상이면 적재까지 이어지게 한다.
+	 *
+	 * @param transformTaskId 실패한 가공 작업 식별자
+	 * @return 새로 등록된 가공 작업 식별자
+	 * @throws IllegalArgumentException 작업이 없거나 규칙이 사용 중지된 경우
+	 * @throws IllegalStateException 실패한 작업이 아니거나, 이미 재가공했거나, 적재 모델의 규칙 버전이 다른 경우
+	 */
+	@Transactional
+	public Long retryTransformTask(Long transformTaskId) {
+		
+		// 1. 실패한 가공 작업인지 확인한다.
+		if (transformTaskId == null || transformTaskId < 1) {
+			throw new IllegalArgumentException("가공 작업 식별자가 올바르지 않습니다.");
+		}
+		
+		TransformTaskDto failedTask = mapper.findTransformTask(transformTaskId);
+		
+		if (failedTask == null) {
+			throw new IllegalArgumentException("가공 작업을 찾을 수 없습니다. transformTaskId: " + transformTaskId);
+		}
+		
+		if (!"FAILED".equals(failedTask.getStatus())) {
+			throw new IllegalStateException("실패한 가공 작업만 재가공할 수 있습니다.");
+		}
+		
+		// 2. 같은 원본의 재가공 요청이 동시에 들어와도 한 건만 등록되도록 원본을 잠근다.
+		Long rawDataId = failedTask.getRawDataId();
+		Long externalApiId = mapper.lockRawDataForRetry(rawDataId);
+		
+		if (externalApiId == null) {
+			throw new IllegalStateException("가공할 Raw Data를 찾을 수 없습니다. rawDataId: " + rawDataId);
+		}
+		
+		// 3. 실패한 작업이 사용한 가공 규칙의 현재 버전을 확인한다.
+		TransformRuleVersionDto failedVersion =
+				transformRuleMapper.findTransformRuleVersion(failedTask.getTransformRuleVersionId());
+		
+		if (failedVersion == null) {
+			throw new IllegalStateException("가공 규칙 버전을 찾을 수 없습니다.");
+		}
+		
+		TransformRuleRequestDto ruleDetail = transformRuleService.getTransformRuleDetail(failedVersion.getTransformRuleId());
+		
+		if (!"Y".equals(ruleDetail.getRule().getEnabled())) {
+			throw new IllegalArgumentException("사용 중지된 가공 규칙은 실행할 수 없습니다.");
+		}
+		
+		TransformRuleVersionDto currentVersion = ruleDetail.getVersion();
+		Long transformRuleVersionId = currentVersion.getTransformRuleVersionId();
+		
+		// 4. 현재 버전으로 대기, 실행 중이거나 성공한 작업이 있으면 다시 등록하지 않는다.
+		if (mapper.countDuplicateTransformTask(rawDataId, transformRuleVersionId) > 0) {
+			throw new IllegalStateException("이미 재가공한 건입니다.\n현재 가공 규칙 버전의 작업을 확인하세요.");
+		}
+		
+		// 5. 자동 적재로 이어질 적재 모델 버전을 확인한다.
+		Long analysisModelVersionId = findRetryLoadModelVersionId(
+				rawDataId, externalApiId, failedVersion.getTransformRuleId(), currentVersion);
+		
+		// 6. 현재 버전의 새 가공 작업을 대기 상태로 등록한다.
+		TransformTaskDto task = new TransformTaskDto();
+		task.setRawDataId(rawDataId);
+		task.setTransformRuleVersionId(transformRuleVersionId);
+		task.setAnalysisModelVersionId(analysisModelVersionId);
+		task.setRequestType("MANUAL");
+		task.setStatus("PENDING");
+		
+		if (mapper.insertTransformTask(task) != 1 || task.getTransformTaskId() == null) {
+			throw new IllegalStateException("재가공 작업 등록에 실패했습니다. rawDataId: " + rawDataId);
+		}
+		
+		return task.getTransformTaskId();
+	}
+	
+	/**
+	 * 재가공 결과를 자동 적재할 적재 모델 버전을 조회한다.
+	 * 사용 중인 적재 모델이 연결되어 있는데 가공 규칙 버전이 다르면 가공만 되고 적재되지 않으므로 등록을 막는다.
+	 *
+	 * @param rawDataId Raw Data 식별자
+	 * @param externalApiId Raw Data를 수집한 External API 식별자
+	 * @param transformRuleId 가공 규칙 식별자
+	 * @param currentVersion 가공 규칙의 현재 버전
+	 * @return 적재 모델 버전 식별자. 사용 중인 적재 모델이 연결되어 있지 않으면 null
+	 */
+	private Long findRetryLoadModelVersionId(Long rawDataId, Long externalApiId, Long transformRuleId,
+			TransformRuleVersionDto currentVersion) {
+		
+		// 1. 현재 규칙 버전과 일치하는 적재 모델 버전이 있으면 사용한다.
+		Long analysisModelVersionId = transformAutoConfigMapper.findEnabledAutoLoadModelVersionId(
+				rawDataId, currentVersion.getTransformRuleVersionId());
+		
+		if (analysisModelVersionId != null) {
+			return analysisModelVersionId;
+		}
+		
+		// 2. 사용 중인 적재 모델이 다른 규칙 버전에 연결되어 있으면 수정할 내용을 안내한다.
+		for (TransformAutoConfigDto config : transformAutoConfigMapper.findTransformAutoConfigList(externalApiId)) {
+			
+			if (transformRuleId.equals(config.getTransformRuleId())
+					&& "Y".equals(config.getEnabled())
+					&& config.getAnalysisModelId() != null
+					&& "Y".equals(config.getAnalysisModelEnabled())) {
+				throw new IllegalStateException(String.format(
+						"가공 규칙은 v%d인데 적재 모델은 v%d이라 재가공할 수 없습니다.\n"
+								+ "적재 모델(%s)을 v%d로 변경한 뒤 다시 시도하세요.",
+						currentVersion.getVersionNo(), config.getAnalysisModelTransformRuleVersionNo(),
+						config.getAnalysisModelName(), currentVersion.getVersionNo()));
+			}
+		}
+		
+		return null;
 	}
 	
 	/**

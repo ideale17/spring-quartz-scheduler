@@ -161,6 +161,8 @@ class GuestLoginSecurityTest {
 				.andExpect(status().isForbidden());
 		mvc.perform(withCsrf(post("/external-api/resume"), guestToken).param("executionId", "existing-run").session(session))
 				.andExpect(status().isForbidden());
+		mvc.perform(withCsrf(post("/transform-task/retry"), guestToken).param("transformTaskId", "1").session(session))
+				.andExpect(status().isForbidden());
 		mvc.perform(withCsrf(post("/analysis-load/add"), guestToken).session(session)).andExpect(status().isForbidden());
 		mvc.perform(withCsrf(post("/ai-analysis/execute"), guestToken).session(session)).andExpect(status().isForbidden());
 		mvc.perform(get("/ai-analysis/real-estate/summary").session(session)).andExpect(status().isOk());
