@@ -18,6 +18,8 @@ public class AnalysisLoadHistoryDto {
 	private Long analysisModelId;
 	private String modelName;
 	private Integer modelVersionNo;
+	private Integer currentModelVersionNo;
+	private String reloadedYn;
 	private String loadMode;
 	private String status;
 	private Integer loadedCount;

@@ -107,7 +107,10 @@ public class SecurityConfig {
 					.requestMatchers(HttpMethod.POST, "/analysis-model/add").hasRole("ADMIN")
 					.requestMatchers(HttpMethod.PUT, "/analysis-model/update").hasRole("ADMIN")
 					
-					// 8. 게스트에게 명시한 조회 API만 허용한다.
+					// 8. 실패 건 재적재는 관리자만 허용한다.
+					.requestMatchers(HttpMethod.POST, "/analysis-load/retry").hasRole("ADMIN")
+					
+					// 9. 게스트에게 명시한 조회 API만 허용한다.
 					.requestMatchers(HttpMethod.GET, GUEST_READ_ENDPOINTS).authenticated()
 					.anyRequest().access(AuthorizationManagers.allOf(
 							AuthenticatedAuthorizationManager.authenticated(),

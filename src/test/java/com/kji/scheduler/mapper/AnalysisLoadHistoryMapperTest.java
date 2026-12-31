@@ -38,7 +38,7 @@ class AnalysisLoadHistoryMapperTest {
 				statement.execute("""
 						CREATE TABLE SCHED_EXTERNAL_API (EXTERNAL_API_ID BIGINT PRIMARY KEY, API_NAME VARCHAR(50));
 						CREATE TABLE SCHED_COLLECT_RAW_DATA (RAW_DATA_ID BIGINT PRIMARY KEY, EXTERNAL_API_ID BIGINT);
-						CREATE TABLE SCHED_ANALYSIS_MODEL (ANALYSIS_MODEL_ID BIGINT PRIMARY KEY, MODEL_NAME VARCHAR(50));
+						CREATE TABLE SCHED_ANALYSIS_MODEL (ANALYSIS_MODEL_ID BIGINT PRIMARY KEY, MODEL_NAME VARCHAR(50), CURRENT_VERSION INT);
 						CREATE TABLE SCHED_ANALYSIS_MODEL_VERSION (
 						    ANALYSIS_MODEL_VERSION_ID BIGINT PRIMARY KEY, ANALYSIS_MODEL_ID BIGINT, VERSION_NO INT
 						);
@@ -54,7 +54,7 @@ class AnalysisLoadHistoryMapperTest {
 						);
 						INSERT INTO SCHED_EXTERNAL_API VALUES (1, 'tradeApi'), (2, 'otherApi');
 						INSERT INTO SCHED_COLLECT_RAW_DATA VALUES (10, 1), (11, 1), (20, 2);
-						INSERT INTO SCHED_ANALYSIS_MODEL VALUES (5, 'Trade Model'), (6, 'Other Model');
+						INSERT INTO SCHED_ANALYSIS_MODEL VALUES (5, 'Trade Model', 2), (6, 'Other Model', 1);
 						INSERT INTO SCHED_ANALYSIS_MODEL_VERSION VALUES (51, 5, 1), (52, 5, 2), (61, 6, 1);
 						INSERT INTO SCHED_TRANSFORM_TASK VALUES (100, 52, 'REGISTERED'), (101, NULL, NULL);
 						INSERT INTO SCHED_TRANSFORM_RESULT VALUES (1000, 100), (1001, 101);
@@ -97,8 +97,17 @@ class AnalysisLoadHistoryMapperTest {
 			assertThat(mapper.findAnalysisLoadHistory(search)).singleElement().satisfies(item -> {
 				assertThat(item.getAnalysisLoadSourceId()).isEqualTo(1L);
 				assertThat(item.getErrorMessage()).isEqualTo("Duplicate key");
+				assertThat(item.getModelVersionNo()).isEqualTo(1);
+				assertThat(item.getCurrentModelVersionNo()).isEqualTo(2);
+				assertThat(item.getReloadedYn()).isEqualTo("Y");
 				assertThat(item.getLoadMode()).isEqualTo("MANUAL");
 			});
+
+			// 같은 원본의 다른 적재 작업이 없는 실패 건은 재적재할 수 있다.
+			search.setExternalApiId(2L);
+			assertThat(mapper.findAnalysisLoadHistory(search)).singleElement()
+					.extracting(AnalysisLoadHistoryDto::getReloadedYn).isEqualTo("N");
+			search.setExternalApiId(1L);
 
 			search.setStatus(null);
 			search.setAnalysisModelId(6L);

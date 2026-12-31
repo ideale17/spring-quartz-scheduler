@@ -14,6 +14,7 @@ import com.kji.scheduler.dto.AnalysisLoadHistorySearchDto;
 import com.kji.scheduler.dto.AnalysisLoadListDto;
 import com.kji.scheduler.dto.AnalysisLoadPageDto;
 import com.kji.scheduler.dto.AnalysisLoadRequestDto;
+import com.kji.scheduler.dto.AnalysisLoadRetryDto;
 import com.kji.scheduler.dto.AnalysisLoadSearchDto;
 import com.kji.scheduler.dto.AnalysisModelDto;
 import com.kji.scheduler.dto.AnalysisModelVersionDto;
@@ -213,6 +214,75 @@ public class AnalysisLoadService {
 		
 		// 6. 등록된 적재 작업 건수를 반환한다.
 		return registeredCount;
+	}
+	
+	/**
+	 * 실패한 적재 작업을 적재 모델의 현재 버전으로 다시 적재하도록 대기 상태로 등록한다.
+	 * 적재 저장은 한 트랜잭션이라 실패한 작업이 대상 테이블에 남긴 행은 없다.
+	 *
+	 * @param analysisLoadSourceId 실패한 적재 작업 식별자
+	 * @throws IllegalArgumentException 적재 작업이 없는 경우
+	 * @throws IllegalStateException 재적재할 수 없는 상태인 경우
+	 */
+	@Transactional
+	public void retryAnalysisLoad(Long analysisLoadSourceId) {
+		
+		// 1. 같은 원본의 재적재 요청이 동시에 들어와도 한 건만 처리되도록 원본을 잠근다.
+		if (analysisLoadSourceId == null || analysisLoadSourceId < 1) {
+			throw new IllegalArgumentException("적재 작업 식별자가 올바르지 않습니다.");
+		}
+		
+		if (analysisLoadMapper.lockRawDataForRetry(analysisLoadSourceId) == null) {
+			throw new IllegalArgumentException("적재 작업을 찾을 수 없습니다. analysisLoadSourceId: " + analysisLoadSourceId);
+		}
+		
+		// 2. 잠근 뒤의 작업 상태와 적재 모델의 현재 버전을 확인한다.
+		AnalysisLoadRetryDto source = analysisLoadMapper.findRetryLoadSource(analysisLoadSourceId);
+		
+		if (source == null) {
+			throw new IllegalStateException("적재 모델의 현재 버전 정보를 찾을 수 없습니다.");
+		}
+		
+		if (!"FAILED".equals(source.getStatus())) {
+			throw new IllegalStateException("실패한 적재 작업만 재적재할 수 있습니다.");
+		}
+		
+		// 3. 같은 원본을 이미 다시 적재했거나 적재할 예정이면 등록하지 않는다.
+		if (analysisLoadMapper.countReloadedSources(
+				analysisLoadSourceId,
+				source.getAnalysisModelId(),
+				source.getRawDataId(),
+				source.getCurrentModelVersionId()) > 0) {
+			throw new IllegalStateException("이미 다시 적재한 건입니다.\n같은 Raw Data ID의 다른 적재 작업을 확인하세요.");
+		}
+		
+		// 4. 적재 모델을 사용할 수 있는지 확인한다.
+		if (!"Y".equals(source.getModelEnabled())) {
+			throw new IllegalStateException(String.format(
+					"적재 모델(%s)이 사용 중지 상태라 재적재할 수 없습니다.\n적재 모델을 사용으로 변경한 뒤 다시 시도하세요.",
+					source.getModelName()));
+		}
+		
+		// 5. 저장된 가공 결과가 현재 적재 모델의 가공 규칙 버전과 다르면 가공부터 다시 해야 한다.
+		if (!source.getTransformRuleVersionId().equals(source.getCurrentTransformRuleVersionId())) {
+			throw new IllegalStateException(String.format(
+					"가공 결과는 규칙 v%d인데 적재 모델은 규칙 v%d를 사용해 재적재할 수 없습니다.\n"
+							+ "가공 대상 관리에서 다시 가공한 뒤 적재 대상 관리에서 등록하세요.",
+					source.getTransformRuleVersionNo(),
+					source.getCurrentTransformRuleVersionNo()));
+		}
+		
+		// 6. 적재 모델 버전이 그대로면 실패한 작업을 대기로 되돌리고, 바뀌었으면 현재 버전의 새 작업을 등록한다.
+		int registeredCount = source.getAnalysisModelVersionId().equals(source.getCurrentModelVersionId())
+				? analysisLoadMapper.resetFailedLoad(analysisLoadSourceId)
+				: analysisLoadMapper.insertAnalysisLoadSource(
+						source.getCurrentModelVersionId(),
+						source.getCurrentTransformRuleVersionId(),
+						source.getTransformResultId());
+		
+		if (registeredCount != 1) {
+			throw new IllegalStateException("재적재할 가공 결과를 찾을 수 없습니다. analysisLoadSourceId: " + analysisLoadSourceId);
+		}
 	}
 	
 	/**

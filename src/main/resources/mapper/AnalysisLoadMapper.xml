@@ -355,6 +355,72 @@
          WHERE STATUS = 'RUNNING'
     </update>
     
+    <!-- 같은 원본의 재적재 요청이 동시에 처리되지 않도록 Raw Data 행을 잠근다. -->
+    <select id="lockRawDataForRetry" resultType="long" useCache="false" flushCache="true">
+        SELECT D.RAW_DATA_ID
+          FROM SCHED_COLLECT_RAW_DATA D
+         WHERE D.RAW_DATA_ID = (
+               SELECT L.RAW_DATA_ID
+                 FROM SCHED_ANALYSIS_LOAD_SOURCE L
+                WHERE L.ANALYSIS_LOAD_SOURCE_ID = #{analysisLoadSourceId}
+         )
+           FOR UPDATE
+    </select>
+    
+    <!-- 재적재할 작업과 적재 모델의 현재 버전 조회 -->
+    <select id="findRetryLoadSource" resultType="com.kji.scheduler.dto.AnalysisLoadRetryDto" useCache="false" flushCache="true">
+        SELECT L.ANALYSIS_LOAD_SOURCE_ID,
+               L.STATUS,
+               L.RAW_DATA_ID,
+               L.TRANSFORM_RESULT_ID,
+               M.ANALYSIS_MODEL_ID,
+               M.MODEL_NAME,
+               M.ENABLED AS MODEL_ENABLED,
+               L.ANALYSIS_MODEL_VERSION_ID,
+               V.TRANSFORM_RULE_VERSION_ID,
+               RV.VERSION_NO AS TRANSFORM_RULE_VERSION_NO,
+               CV.ANALYSIS_MODEL_VERSION_ID AS CURRENT_MODEL_VERSION_ID,
+               CV.VERSION_NO AS CURRENT_MODEL_VERSION_NO,
+               CV.TRANSFORM_RULE_VERSION_ID AS CURRENT_TRANSFORM_RULE_VERSION_ID,
+               CRV.VERSION_NO AS CURRENT_TRANSFORM_RULE_VERSION_NO
+          FROM SCHED_ANALYSIS_LOAD_SOURCE L
+         INNER JOIN SCHED_ANALYSIS_MODEL_VERSION V
+            ON L.ANALYSIS_MODEL_VERSION_ID = V.ANALYSIS_MODEL_VERSION_ID
+         INNER JOIN SCHED_TRANSFORM_RULE_VERSION RV
+            ON V.TRANSFORM_RULE_VERSION_ID = RV.TRANSFORM_RULE_VERSION_ID
+         INNER JOIN SCHED_ANALYSIS_MODEL M
+            ON V.ANALYSIS_MODEL_ID = M.ANALYSIS_MODEL_ID
+         INNER JOIN SCHED_ANALYSIS_MODEL_VERSION CV
+            ON CV.ANALYSIS_MODEL_ID = M.ANALYSIS_MODEL_ID
+           AND CV.VERSION_NO = M.CURRENT_VERSION
+         INNER JOIN SCHED_TRANSFORM_RULE_VERSION CRV
+            ON CV.TRANSFORM_RULE_VERSION_ID = CRV.TRANSFORM_RULE_VERSION_ID
+         WHERE L.ANALYSIS_LOAD_SOURCE_ID = #{analysisLoadSourceId}
+    </select>
+    
+    <!-- 같은 원본을 이 모델로 이미 다시 적재했거나 적재할 예정인 다른 작업 수 조회 -->
+    <select id="countReloadedSources" resultType="long" useCache="false" flushCache="true">
+        SELECT COUNT(*)
+          FROM SCHED_ANALYSIS_LOAD_SOURCE L
+         INNER JOIN SCHED_ANALYSIS_MODEL_VERSION V
+            ON L.ANALYSIS_MODEL_VERSION_ID = V.ANALYSIS_MODEL_VERSION_ID
+         WHERE V.ANALYSIS_MODEL_ID = #{analysisModelId}
+           AND L.RAW_DATA_ID = #{rawDataId}
+           AND L.ANALYSIS_LOAD_SOURCE_ID <![CDATA[ <> ]]> #{analysisLoadSourceId}
+           AND (L.STATUS <![CDATA[ <> ]]> 'FAILED' OR L.ANALYSIS_MODEL_VERSION_ID = #{currentModelVersionId})
+    </select>
+    
+    <!-- 실패한 적재 작업을 대기 상태로 변경. 시도 횟수를 유지하고, 이력 목록의 위치가 바뀌지 않도록 종료 일시는 선점할 때 비운다. -->
+    <update id="resetFailedLoad">
+        UPDATE SCHED_ANALYSIS_LOAD_SOURCE
+           SET STATUS = 'PENDING',
+               STARTED_AT = NULL,
+               ERROR_MESSAGE = NULL,
+               UPDATED_AT = CURRENT_TIMESTAMP
+         WHERE ANALYSIS_LOAD_SOURCE_ID = #{analysisLoadSourceId}
+           AND STATUS = 'FAILED'
+    </update>
+    
     <!-- 적재 범위 키를 만들 원본 요청의 파라미터 조회 -->
     <select id="findRequestParams" resultType="com.kji.scheduler.dto.AnalysisLoadRequestParamDto">
         SELECT PARAM_LOCATION,
@@ -560,6 +626,21 @@
                M.ANALYSIS_MODEL_ID,
                M.MODEL_NAME,
                MV.VERSION_NO AS MODEL_VERSION_NO,
+               M.CURRENT_VERSION AS CURRENT_MODEL_VERSION_NO,
+               <!-- 재적재와 같은 기준: 실패한 원본을 같은 모델로 다시 적재했거나 적재할 예정이면 Y -->
+               CASE
+                   WHEN L.STATUS = 'FAILED' AND EXISTS (
+                       SELECT 1
+                         FROM SCHED_ANALYSIS_LOAD_SOURCE RL
+                        INNER JOIN SCHED_ANALYSIS_MODEL_VERSION RV
+                           ON RL.ANALYSIS_MODEL_VERSION_ID = RV.ANALYSIS_MODEL_VERSION_ID
+                        WHERE RL.RAW_DATA_ID = L.RAW_DATA_ID
+                          AND RL.ANALYSIS_LOAD_SOURCE_ID <![CDATA[ <> ]]> L.ANALYSIS_LOAD_SOURCE_ID
+                          AND RV.ANALYSIS_MODEL_ID = M.ANALYSIS_MODEL_ID
+                          AND (RL.STATUS <![CDATA[ <> ]]> 'FAILED' OR RV.VERSION_NO = M.CURRENT_VERSION)
+                   ) THEN 'Y'
+                   ELSE 'N'
+               END AS RELOADED_YN,
                <!-- 적재 대상 관리와 같은 기준: 가공 작업에 같은 모델 버전의 자동 적재 상태가 있으면 자동 -->
                CASE
                    WHEN EXISTS (

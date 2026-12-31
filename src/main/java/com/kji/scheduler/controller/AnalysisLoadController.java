@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.kji.scheduler.dto.AnalysisLoadHistorySearchDto;
@@ -109,6 +110,32 @@ public class AnalysisLoadController {
 			
 		} catch (Exception e) {
 			return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("데이터 적재 작업 등록에 실패했습니다.");
+		}
+	}
+	
+	/**
+	 * 실패한 적재 작업의 재적재 요청을 처리한다.
+	 *
+	 * @param analysisLoadSourceId 실패한 적재 작업 식별자
+	 * @return 본문 없는 성공 응답 또는 오류 메시지를 담은 HTTP 응답
+	 */
+	@PostMapping("/retry")
+	public ResponseEntity<?> retryAnalysisLoad(@RequestParam(name = "analysisLoadSourceId") Long analysisLoadSourceId) {
+		
+		try {
+			// 1. 실패한 작업을 적재 대기 상태로 등록한다.
+			analysisLoadService.retryAnalysisLoad(analysisLoadSourceId);
+			
+			return ResponseEntity.ok().build();
+			
+		} catch (IllegalArgumentException e) {
+			return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
+			
+		} catch (IllegalStateException e) {
+			return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
+			
+		} catch (Exception e) {
+			return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("재적재 작업 등록 중 오류가 발생했습니다.");
 		}
 	}
 	
