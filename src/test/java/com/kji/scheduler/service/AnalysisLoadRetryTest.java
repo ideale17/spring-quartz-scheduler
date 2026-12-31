@@ -53,11 +53,8 @@ class AnalysisLoadRetryTest {
 		source.setModelEnabled("Y");
 		source.setAnalysisModelVersionId(MODEL_V1_ID);
 		source.setTransformRuleVersionId(RULE_V1_ID);
-		source.setTransformRuleVersionNo(1);
 		source.setCurrentModelVersionId(MODEL_V1_ID);
-		source.setCurrentModelVersionNo(1);
 		source.setCurrentTransformRuleVersionId(RULE_V1_ID);
-		source.setCurrentTransformRuleVersionNo(1);
 
 		lenient().when(mapper.lockRawDataForRetry(LOAD_ID)).thenReturn(RAW_DATA_ID);
 		lenient().when(mapper.lockRawDataForRetry(99L)).thenReturn(null);
@@ -82,7 +79,6 @@ class AnalysisLoadRetryTest {
 	@Test
 	void registersNewLoadWhenOnlyModelVersionChanged() {
 		source.setCurrentModelVersionId(MODEL_V2_ID);
-		source.setCurrentModelVersionNo(2);
 
 		service.retryAnalysisLoad(LOAD_ID);
 
@@ -91,16 +87,15 @@ class AnalysisLoadRetryTest {
 	}
 
 	@Test
-	void rejectsWhenModelUsesAnotherRuleVersion() {
+	void keepsFailedModelVersionWhenCurrentModelUsesAnotherRuleVersion() {
 		source.setCurrentModelVersionId(MODEL_V2_ID);
 		source.setCurrentTransformRuleVersionId(RULE_V2_ID);
-		source.setCurrentTransformRuleVersionNo(2);
 
-		assertThatThrownBy(() -> service.retryAnalysisLoad(LOAD_ID))
-				.isInstanceOf(IllegalStateException.class)
-				.hasMessage("가공 결과는 규칙 v1인데 적재 모델은 규칙 v2를 사용해 재적재할 수 없습니다.\n"
-						+ "가공 대상 관리에서 다시 가공한 뒤 적재 대상 관리에서 등록하세요.");
-		verifyNothingRegistered();
+		service.retryAnalysisLoad(LOAD_ID);
+
+		verify(mapper).countReloadedSources(LOAD_ID, MODEL_ID, RAW_DATA_ID, MODEL_V2_ID);
+		verify(mapper).resetFailedLoad(LOAD_ID);
+		verify(mapper, never()).insertAnalysisLoadSource(any(), any(), any());
 	}
 
 	@Test

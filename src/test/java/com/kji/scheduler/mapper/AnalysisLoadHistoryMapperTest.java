@@ -40,7 +40,8 @@ class AnalysisLoadHistoryMapperTest {
 						CREATE TABLE SCHED_COLLECT_RAW_DATA (RAW_DATA_ID BIGINT PRIMARY KEY, EXTERNAL_API_ID BIGINT);
 						CREATE TABLE SCHED_ANALYSIS_MODEL (ANALYSIS_MODEL_ID BIGINT PRIMARY KEY, MODEL_NAME VARCHAR(50), CURRENT_VERSION INT);
 						CREATE TABLE SCHED_ANALYSIS_MODEL_VERSION (
-						    ANALYSIS_MODEL_VERSION_ID BIGINT PRIMARY KEY, ANALYSIS_MODEL_ID BIGINT, VERSION_NO INT
+						    ANALYSIS_MODEL_VERSION_ID BIGINT PRIMARY KEY, ANALYSIS_MODEL_ID BIGINT, VERSION_NO INT,
+						    TRANSFORM_RULE_VERSION_ID BIGINT
 						);
 						CREATE TABLE SCHED_TRANSFORM_TASK (
 						    TRANSFORM_TASK_ID BIGINT PRIMARY KEY, ANALYSIS_MODEL_VERSION_ID BIGINT, AUTO_LOAD_STATUS VARCHAR(20)
@@ -55,7 +56,7 @@ class AnalysisLoadHistoryMapperTest {
 						INSERT INTO SCHED_EXTERNAL_API VALUES (1, 'tradeApi'), (2, 'otherApi');
 						INSERT INTO SCHED_COLLECT_RAW_DATA VALUES (10, 1), (11, 1), (20, 2);
 						INSERT INTO SCHED_ANALYSIS_MODEL VALUES (5, 'Trade Model', 2), (6, 'Other Model', 1);
-						INSERT INTO SCHED_ANALYSIS_MODEL_VERSION VALUES (51, 5, 1), (52, 5, 2), (61, 6, 1);
+						INSERT INTO SCHED_ANALYSIS_MODEL_VERSION VALUES (51, 5, 1, 101), (52, 5, 2, 102), (61, 6, 1, 101);
 						INSERT INTO SCHED_TRANSFORM_TASK VALUES (100, 52, 'REGISTERED'), (101, NULL, NULL);
 						INSERT INTO SCHED_TRANSFORM_RESULT VALUES (1000, 100), (1001, 101);
 						INSERT INTO SCHED_ANALYSIS_LOAD_SOURCE (
@@ -99,9 +100,18 @@ class AnalysisLoadHistoryMapperTest {
 				assertThat(item.getErrorMessage()).isEqualTo("Duplicate key");
 				assertThat(item.getModelVersionNo()).isEqualTo(1);
 				assertThat(item.getCurrentModelVersionNo()).isEqualTo(2);
+				assertThat(item.getRetryModelVersionNo()).isEqualTo(1);
 				assertThat(item.getReloadedYn()).isEqualTo("Y");
 				assertThat(item.getLoadMode()).isEqualTo("MANUAL");
 			});
+
+			// 최신 모델이 같은 가공 규칙 버전을 쓰면 최신 모델 버전으로 재적재한다.
+			try (Statement statement = session.getConnection().createStatement()) {
+				statement.execute("UPDATE SCHED_ANALYSIS_MODEL_VERSION SET TRANSFORM_RULE_VERSION_ID = 101 WHERE ANALYSIS_MODEL_VERSION_ID = 52");
+			}
+			session.clearCache();
+			assertThat(mapper.findAnalysisLoadHistory(search)).singleElement()
+					.extracting(AnalysisLoadHistoryDto::getRetryModelVersionNo).isEqualTo(2);
 
 			// 같은 원본의 다른 적재 작업이 없는 실패 건은 재적재할 수 있다.
 			search.setExternalApiId(2L);

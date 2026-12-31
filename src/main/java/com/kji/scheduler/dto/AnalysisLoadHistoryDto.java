@@ -19,6 +19,7 @@ public class AnalysisLoadHistoryDto {
 	private String modelName;
 	private Integer modelVersionNo;
 	private Integer currentModelVersionNo;
+	private Integer retryModelVersionNo;
 	private String reloadedYn;
 	private String loadMode;
 	private String status;
