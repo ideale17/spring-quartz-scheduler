@@ -13,6 +13,7 @@ import com.kji.scheduler.dto.AnalysisLoadHistorySearchDto;
 import com.kji.scheduler.dto.AnalysisLoadListDto;
 import com.kji.scheduler.dto.AnalysisLoadRequestParamDto;
 import com.kji.scheduler.dto.AnalysisLoadResultSearchDto;
+import com.kji.scheduler.dto.AnalysisLoadRetryDto;
 import com.kji.scheduler.dto.AnalysisLoadScopeSourceDto;
 import com.kji.scheduler.dto.AnalysisLoadScopeTargetDto;
 import com.kji.scheduler.dto.AnalysisLoadSearchDto;
@@ -164,6 +165,37 @@ public interface AnalysisLoadMapper {
 	 * @return 변경된 행 수
 	 */
 	int resetInterruptedLoads();
+	
+	/**
+	 * 같은 원본의 재적재 요청이 동시에 처리되지 않도록 적재 작업의 Raw Data 행을 잠근다.
+	 *
+	 * @param analysisLoadSourceId 적재 작업 식별자
+	 * @return Raw Data 식별자, 적재 작업이 없으면 null
+	 */
+	Long lockRawDataForRetry(@Param("analysisLoadSourceId") Long analysisLoadSourceId);
+	
+	/**
+	 * 재적재할 작업과 적재 모델의 현재 버전 정보를 조회한다.
+	 */
+	AnalysisLoadRetryDto findRetryLoadSource(@Param("analysisLoadSourceId") Long analysisLoadSourceId);
+	
+	/**
+	 * 같은 원본을 이 모델로 이미 적재했거나 적재할 예정인 다른 작업 수를 조회한다.
+	 * 현재 모델 버전의 작업은 실패했어도 그 작업에서 재적재해야 하므로 포함한다.
+	 */
+	long countReloadedSources(
+			@Param("analysisLoadSourceId") Long analysisLoadSourceId,
+			@Param("analysisModelId") Long analysisModelId,
+			@Param("rawDataId") Long rawDataId,
+			@Param("currentModelVersionId") Long currentModelVersionId);
+	
+	/**
+	 * 실패한 적재 작업을 대기 상태로 되돌린다.
+	 *
+	 * @param analysisLoadSourceId 적재 작업 식별자
+	 * @return 변경된 행 수
+	 */
+	int resetFailedLoad(@Param("analysisLoadSourceId") Long analysisLoadSourceId);
 	
 	/**
 	 * 원본 데이터를 받은 API 요청의 파라미터를 조회한다.
