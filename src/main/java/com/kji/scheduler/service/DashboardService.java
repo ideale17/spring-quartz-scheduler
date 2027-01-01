@@ -1,16 +1,8 @@
 package com.kji.scheduler.service;
 
 import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
-import org.quartz.JobKey;
 import org.quartz.Scheduler;
 import org.quartz.SchedulerException;
 import org.quartz.Trigger;
@@ -19,12 +11,10 @@ import org.springframework.stereotype.Service;
 
 import com.kji.scheduler.dto.DashboardDto;
 import com.kji.scheduler.dto.DashboardExecutionSummaryDto;
-import com.kji.scheduler.dto.DashboardJobStatusDto;
 import com.kji.scheduler.dto.JobInfoDto;
 import com.kji.scheduler.dto.RecentFailedJobDto;
 import com.kji.scheduler.mapper.DashboardMapper;
 import com.kji.scheduler.mapper.DynamicJobMapper;
-import com.kji.scheduler.repository.JobClassRegistry;
 
 @Service
 public class DashboardService {
@@ -32,14 +22,11 @@ public class DashboardService {
 	private final Scheduler scheduler;
 	private final DynamicJobMapper dynamicJobMapper;
 	private final DashboardMapper dashboardMapper;
-	private final JobClassRegistry jobClassRegistry;
 	
-	public DashboardService(Scheduler scheduler, DynamicJobMapper dynamicJobMapper, DashboardMapper dashboardMapper,
-			JobClassRegistry jobClassRegistry) {
+	public DashboardService(Scheduler scheduler, DynamicJobMapper dynamicJobMapper, DashboardMapper dashboardMapper) {
 		this.scheduler = scheduler;
 		this.dynamicJobMapper = dynamicJobMapper;
 		this.dashboardMapper = dashboardMapper;
-		this.jobClassRegistry = jobClassRegistry;
 	}
 	
 	/**
@@ -70,12 +57,10 @@ public class DashboardService {
 		LocalDateTime todayStart = queriedAt.toLocalDate().atStartOfDay();
 		List<JobInfoDto> jobList = dynamicJobMapper.findAllJobList();
 		
-		// 2. 전체 Job 수와 Quartz 상태별 건수를 계산하고 Registry에 등록된 클래스의 Job을 식별한다.
+		// 2. 전체 Job 수와 Quartz 상태별 건수를 계산한다.
 		int totalJobCount = jobList.size();
 		int normalJobCount = 0;
 		int pausedJobCount = 0;
-		Set<String> availableJobTypes = jobClassRegistry.getAvailableJobTypes();
-		List<JobInfoDto> pipelineJobList = new ArrayList<>();
 		
 		for (JobInfoDto jobInfo : jobList) {
 			
@@ -85,13 +70,6 @@ public class DashboardService {
 				normalJobCount++;
 			} else if (triggerState == Trigger.TriggerState.PAUSED) {
 				pausedJobCount++;
-			}
-			
-			String jobClassName = jobInfo.getJobClassName();
-			
-			if (jobClassName != null && availableJobTypes.contains(jobClassName)) {
-				jobInfo.setSchedulerTriggerState(triggerState.name());
-				pipelineJobList.add(jobInfo);
 			}
 		}
 		
@@ -113,47 +91,8 @@ public class DashboardService {
 		dashboard.setRecentFailedJobs(recentFailedJobs);
 		dashboard.setQueriedAt(queriedAt);
 		dashboard.setPipelineSummary(dashboardMapper.findPipelineSummary(externalApiId, todayStart, queriedAt));
-		dashboard.setPipelineJobs(getPipelineJobStatuses(pipelineJobList));
 		
 		return dashboard;
-	}
-	
-	private List<DashboardJobStatusDto> getPipelineJobStatuses(List<JobInfoDto> jobs) throws SchedulerException {
-		
-		if (jobs.isEmpty()) {
-			return List.of();
-		}
-		
-		Map<JobKey, DashboardJobStatusDto> latestExecutions = dashboardMapper.findLatestJobExecutions(jobs).stream()
-				.collect(Collectors.toMap(
-						execution -> JobKey.jobKey(execution.getJobName(), execution.getJobGroup()), Function.identity()));
-		
-		List<DashboardJobStatusDto> statuses = new ArrayList<>();
-		
-		for (JobInfoDto job : jobs) {
-			JobKey jobKey = JobKey.jobKey(job.getJobName(), job.getJobGroup());
-			DashboardJobStatusDto status = latestExecutions.getOrDefault(jobKey, new DashboardJobStatusDto());
-			status.setJobName(job.getJobName());
-			status.setJobGroup(job.getJobGroup());
-			status.setJobClassName(job.getJobClassName());
-			status.setSchedulerTriggerState(job.getSchedulerTriggerState());
-			status.setNextFireTime(getNextFireTime(job));
-			statuses.add(status);
-		}
-		
-		return statuses;
-	}
-	
-	private LocalDateTime getNextFireTime(JobInfoDto job) throws SchedulerException {
-		
-		if (!"NORMAL".equals(job.getSchedulerTriggerState()) && !"BLOCKED".equals(job.getSchedulerTriggerState())) {
-			return null;
-		}
-		
-		Trigger trigger = scheduler.getTrigger(TriggerKey.triggerKey(job.getTriggerName(), job.getTriggerGroup()));
-		Date nextFireTime = trigger == null ? null : trigger.getNextFireTime();
-		return nextFireTime == null ? null : LocalDateTime.ofInstant(nextFireTime.toInstant(), ZoneId.systemDefault());
-		
 	}
 	
 	/**

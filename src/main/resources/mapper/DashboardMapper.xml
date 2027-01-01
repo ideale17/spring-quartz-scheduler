@@ -193,22 +193,4 @@
 		 FETCH FIRST #{limit} ROWS ONLY
 	</select>
 	
-	<!-- 선택된 Job별 최신 실행 이력 조회 -->
-	<select id="findLatestJobExecutions" resultType="com.kji.scheduler.dto.DashboardJobStatusDto">
-		SELECT JOB_NAME, JOB_GROUP, ACTUAL_FIRE_TIME AS LAST_FIRE_TIME, STATUS AS LAST_EXECUTION_STATUS
-		  FROM (
-		       SELECT JOB_NAME, JOB_GROUP, ACTUAL_FIRE_TIME, STATUS,
-		              ROW_NUMBER() OVER (
-		                  PARTITION BY JOB_NAME, JOB_GROUP
-		                  ORDER BY ACTUAL_FIRE_TIME DESC NULLS LAST, LOG_ID DESC
-		              ) AS ROW_NO
-		         FROM SCHED_EXEC_LOG
-		        WHERE (JOB_NAME, JOB_GROUP) IN
-		       <foreach collection="jobs" item="job" open="(" separator="," close=")">
-		           (#{job.jobName}, #{job.jobGroup})
-		       </foreach>
-		  ) R
-		 WHERE ROW_NO = 1
-	</select>
-	
 </mapper>

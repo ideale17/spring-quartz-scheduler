@@ -8,9 +8,7 @@ import org.apache.ibatis.annotations.Param;
 
 import com.kji.scheduler.dto.DashboardExecutionSummaryDto;
 import com.kji.scheduler.dto.DashboardFailureSummaryDto;
-import com.kji.scheduler.dto.DashboardJobStatusDto;
 import com.kji.scheduler.dto.DashboardPipelineSummaryDto;
-import com.kji.scheduler.dto.JobInfoDto;
 import com.kji.scheduler.dto.RecentFailureDto;
 import com.kji.scheduler.dto.RecentFailedJobDto;
 
@@ -67,7 +65,5 @@ public interface DashboardMapper {
 	 * @return 최근 실패 목록
 	 */
 	List<RecentFailureDto> findRecentFailures(@Param("limit") int limit);
-	
-	List<DashboardJobStatusDto> findLatestJobExecutions(@Param("jobs") List<JobInfoDto> jobs);
 	
 }
