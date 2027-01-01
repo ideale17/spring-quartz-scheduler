@@ -2,7 +2,7 @@
 
 ## 1. 개요
 
-Dynamic Scheduler는 PostgreSQL을 주요 데이터베이스로 사용하며, MyBatis를 통해 업무 데이터를 조회하고 저장한다.
+Data Pipeline Manager는 PostgreSQL을 주요 데이터베이스로 사용하며, MyBatis를 통해 업무 데이터를 조회하고 저장한다.
 
 Quartz는 JDBC JobStore를 사용하여 Job과 Trigger 정보를 영속화한다.
 

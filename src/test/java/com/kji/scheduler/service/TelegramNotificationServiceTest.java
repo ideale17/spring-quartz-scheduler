@@ -116,7 +116,7 @@ class TelegramNotificationServiceTest {
 		ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
 		verify(telegramClient).sendMessage(message.capture());
 		assertThat(message.getValue()).isEqualTo("""
-				[스케줄러] 실패 알림 (12/24 08:00 ~ 12/24 08:01)
+				[Data Pipeline Manager] 실패 알림 (12/24 08:00 ~ 12/24 08:01)
 				수집 실패 1건: 아파트매매_서울 - HTTP 429 Too Many Requests
 				가공 실패 12건: 반복 경로에 해당하는 XML 데이터가 없습니다. 외""");
 	}
@@ -176,7 +176,7 @@ class TelegramNotificationServiceTest {
 		verify(dashboardMapper).findPipelineSummary(null,
 				LocalDateTime.of(2026, 12, 22, 15, 0), LocalDateTime.of(2026, 12, 23, 15, 0));
 		verify(telegramClient).sendMessage(eq("""
-				[스케줄러] 12/23 처리 요약
+				[Data Pipeline Manager] 12/23 처리 요약
 				수집: 실행 256, 성공 254, 실패 2 (수집 데이터 3,120건)
 				가공: 등록 3,120, 성공 3,108, 실패 12, 현재 대기 0
 				적재: 등록 3,108, 성공 3,108, 실패 0, 현재 대기 0

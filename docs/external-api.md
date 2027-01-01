@@ -2,7 +2,7 @@
 
 ## 1. 개요
 
-Dynamic Scheduler의 External API 기능은 외부 시스템의 데이터를 수집하고 원본 데이터와 실행 이력을 PostgreSQL에 저장한다.
+Data Pipeline Manager의 External API 기능은 외부 시스템의 데이터를 수집하고 원본 데이터와 실행 이력을 PostgreSQL에 저장한다.
 
 주요 기능:
 

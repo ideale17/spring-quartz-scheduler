@@ -2,7 +2,7 @@
 
 ## 1. 개요
 
-Dynamic Scheduler는 Quartz와 PostgreSQL JDBC JobStore를 사용하여 Job과 Trigger를 동적으로 관리한다.
+Data Pipeline Manager는 Quartz와 PostgreSQL JDBC JobStore를 사용하여 Job과 Trigger를 동적으로 관리한다.
 
 주요 기능:
 

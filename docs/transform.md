@@ -2,7 +2,7 @@
 
 ## 1. 개요
 
-Dynamic Scheduler의 Transform 기능은 External API에서 수집한 Raw Data(JSON/XML)에 가공 규칙을 적용하고 결과를 저장한다.
+Data Pipeline Manager의 Transform 기능은 External API에서 수집한 Raw Data(JSON/XML)에 가공 규칙을 적용하고 결과를 저장한다.
 
 데이터 수집과 가공은 별도의 처리 흐름으로 분리되어 있다.
 

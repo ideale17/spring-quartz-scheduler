@@ -1,4 +1,4 @@
-# AGENTS.md — Dynamic Scheduler Backend
+# AGENTS.md — Data Pipeline Manager Backend
 
 ## 1. 프로젝트 기본
 
