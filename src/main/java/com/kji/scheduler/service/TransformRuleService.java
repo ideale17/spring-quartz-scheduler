@@ -401,7 +401,7 @@ public class TransformRuleService {
 					throw new IllegalArgumentException("지원하지 않는 가공 유형입니다: " + transformType);
 			}
 			
-			if (!Set.of("STRING", "INTEGER", "DECIMAL", "BOOLEAN", "DATETIME").contains(field.getDataType())) {
+			if (!Set.of("STRING", "INTEGER", "DECIMAL", "BOOLEAN", "DATETIME", "DATE").contains(field.getDataType())) {
 				throw new IllegalArgumentException("지원하지 않는 추출 필드 데이터 타입입니다.");
 			}
 			
@@ -409,6 +409,12 @@ public class TransformRuleService {
 			
 			if (field.getValueFormat() != null && field.getValueFormat().length() > 100) {
 				throw new IllegalArgumentException("데이터 변환 형식은 100자 이하여야 합니다.");
+			}
+			
+			if ("DATE".equals(field.getDataType())
+					&& (field.getValueFormat() == null
+							|| !TransformEngineService.DATE_FORMATTERS.containsKey(field.getValueFormat()))) {
+				throw new IllegalArgumentException("날짜 입력 형식을 선택해주세요. targetName: " + field.getTargetName());
 			}
 			
 			if (field.getRequiredYn() == null || field.getRequiredYn().isBlank()) {

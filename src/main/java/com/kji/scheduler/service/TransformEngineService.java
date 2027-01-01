@@ -10,8 +10,11 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
 
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -34,6 +37,18 @@ import com.kji.scheduler.dto.TransformRuleVersionDto;
 
 @Service
 public class TransformEngineService {
+	
+	// DATE 타입에서 선택할 수 있는 원본 날짜 형식. 두 자리 연도는 2000년대로 해석한다.
+	static final Map<String, DateTimeFormatter> DATE_FORMATTERS = Map.of(
+			"yyyy-MM-dd", createDateFormatter("uuuu-MM-dd"),
+			"yyyyMMdd", createDateFormatter("uuuuMMdd"),
+			"yyyy.MM.dd", createDateFormatter("uuuu.MM.dd"),
+			"yyyy/MM/dd", createDateFormatter("uuuu/MM/dd"),
+			"yy.MM.dd", createDateFormatter("uu.MM.dd")
+	);
+	
+	// 세 자리마다 쉼표가 있는 숫자(예: 82,000 / -1,234.5)
+	private static final Pattern GROUPED_NUMBER_PATTERN = Pattern.compile("[+-]?\\d{1,3}(,\\d{3})+(\\.\\d+)?");
 	
 	private final ObjectMapper objectMapper;
 	
@@ -234,7 +249,7 @@ public class TransformEngineService {
 						throw new IllegalArgumentException("정수 변환 대상이 아닙니다.");
 					}
 					
-					BigInteger integer = new BigDecimal(value.asText()).toBigIntegerExact();
+					BigInteger integer = parseNumber(value.asText()).toBigIntegerExact();
 					return objectMapper.getNodeFactory().numberNode(integer);
 					
 				case "DECIMAL":
@@ -242,7 +257,7 @@ public class TransformEngineService {
 						throw new IllegalArgumentException("실수 변환 대상이 아닙니다.");
 					}
 					
-					BigDecimal decimal = new BigDecimal(value.asText());
+					BigDecimal decimal = parseNumber(value.asText());
 					return objectMapper.getNodeFactory().numberNode(decimal);
 					
 				case "BOOLEAN":
@@ -261,6 +276,23 @@ public class TransformEngineService {
 					}
 					
 					throw new IllegalArgumentException("BOOLEAN 변환에 실패했습니다.");
+					
+				case "DATE":
+					if (!value.isNumber() && !value.isTextual()) {
+						throw new IllegalArgumentException("날짜 변환 대상이 아닙니다.");
+					}
+					
+					DateTimeFormatter dateFormatter = field.getValueFormat() == null
+							? null
+							: DATE_FORMATTERS.get(field.getValueFormat());
+					
+					if (dateFormatter == null) {
+						throw new IllegalArgumentException("날짜 입력 형식이 올바르지 않습니다.");
+					}
+					
+					// 존재하는 날짜인지 확인하고 ISO 날짜 문자열(yyyy-MM-dd)로 반환한다.
+					return objectMapper.getNodeFactory().textNode(
+							LocalDate.parse(value.asText().trim(), dateFormatter).toString());
 					
 				case "DATETIME":
 					String format = field.getValueFormat();
@@ -296,6 +328,35 @@ public class TransformEngineService {
 			throw new IllegalArgumentException("데이터 타입 변환에 실패했습니다: " + targetName, e);
 		}
 		
+	}
+	
+	/**
+	 * 문자열을 숫자로 변환한다. 세 자리마다 쉼표가 있는 숫자는 쉼표를 제거한다.
+	 * 쉼표 위치가 올바르지 않으면(예: 1,2) 숫자로 보지 않고 변환에 실패한다.
+	 *
+	 * @param text 원본 숫자 문자열
+	 * @return 변환된 숫자
+	 * @throws NumberFormatException 숫자 형식이 아닌 경우
+	 */
+	private BigDecimal parseNumber(String text) {
+		
+		String number = text.trim();
+		
+		if (GROUPED_NUMBER_PATTERN.matcher(number).matches()) {
+			number = number.replace(",", "");
+		}
+		
+		return new BigDecimal(number);
+	}
+	
+	/**
+	 * 존재하지 않는 날짜(예: 2월 31일)를 거부하는 날짜 변환기를 생성한다.
+	 *
+	 * @param pattern 날짜 형식
+	 * @return 날짜 변환기
+	 */
+	private static DateTimeFormatter createDateFormatter(String pattern) {
+		return DateTimeFormatter.ofPattern(pattern).withResolverStyle(ResolverStyle.STRICT);
 	}
 	
 	/**

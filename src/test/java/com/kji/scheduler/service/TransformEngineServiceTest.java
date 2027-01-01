@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -553,6 +555,113 @@ class TransformEngineServiceTest {
 		assertEquals(2, result.size());
 		assertEquals("2026-01-07", result.get(0).get("contractDate").asText());
 		assertEquals("2026-11-20", result.get(1).get("contractDate").asText());
+	}
+
+	@Test
+	void 쉼표가_있는_숫자를_INTEGER와_DECIMAL로_변환() {
+
+		// 1. 세 자리마다 쉼표가 있는 숫자를 준비한다.
+		String rawData = """
+				{ "dealAmount": " 82,000 ", "deposit": "-1,234,567", "area": "1,234.50" }
+				""";
+
+		// 2. 쉼표를 제거한 숫자로 변환되는지 확인한다.
+		JsonNode result = service.transformJson(rawData, version, List.of(
+				createField("dealAmount", "dealAmount", "INTEGER", "Y"),
+				createField("deposit", "deposit", "INTEGER", "Y"),
+				createField("area", "area", "DECIMAL", "Y")));
+
+		assertTrue(result.get("dealAmount").isIntegralNumber());
+		assertEquals(82000, result.get("dealAmount").intValue());
+		assertEquals(-1234567, result.get("deposit").intValue());
+		assertEquals(0, new BigDecimal("1234.5").compareTo(result.get("area").decimalValue()));
+	}
+
+	@Test
+	void 쉼표_위치가_올바르지_않은_숫자는_예외() {
+
+		for (String amount : List.of("1,2", "8,2000", "82,000,", ",820", "1234,567")) {
+			String rawData = "{ \"dealAmount\": \"" + amount + "\" }";
+
+			assertThrows(IllegalArgumentException.class,
+					() -> service.transformJson(rawData, version,
+							List.of(createField("dealAmount", "dealAmount", "INTEGER", "Y"))),
+					amount);
+		}
+	}
+
+	@Test
+	void DATE_형식별로_ISO날짜로_변환() {
+
+		Map<String, String> samples = Map.of(
+				"yyyy-MM-dd", "2026-12-24",
+				"yyyyMMdd", "20261224",
+				"yyyy.MM.dd", "2026.12.24",
+				"yyyy/MM/dd", "2026/12/24",
+				"yy.MM.dd", "26.12.24");
+
+		// 화면에서 선택할 수 있는 모든 형식을 확인한다.
+		assertEquals(TransformEngineService.DATE_FORMATTERS.keySet(), samples.keySet());
+
+		samples.forEach((format, value) -> {
+			TransformRuleFieldDto field = createField("day", "contractDate", "DATE", "Y");
+			field.setValueFormat(format);
+
+			JsonNode result = service.transformJson("{ \"day\": \"" + value + "\" }", version, List.of(field));
+
+			assertEquals("2026-12-24", result.get("contractDate").asText(), format);
+		});
+	}
+
+	@Test
+	void DATE_JSON숫자와_XML문자열_변환() {
+
+		TransformRuleFieldDto field = createField("day", "contractDate", "DATE", "Y");
+		field.setValueFormat("yyyyMMdd");
+
+		assertEquals("2026-12-24", service.transformJson("{ \"day\": 20261224 }", version, List.of(field))
+				.get("contractDate").asText());
+
+		version.setDataFormat("XML");
+
+		assertEquals("2026-12-24", service.transformXml("<item><day> 20261224 </day></item>", version, List.of(field))
+				.get(0).get("contractDate").asText());
+	}
+
+	@Test
+	void DATE_존재하지_않는_날짜나_다른_형식은_예외() {
+
+		TransformRuleFieldDto field = createField("day", "contractDate", "DATE", "Y");
+		field.setValueFormat("yyyyMMdd");
+
+		for (String day : List.of("20260231", "20261301", "2026-12-24", "261224")) {
+			assertThrows(IllegalArgumentException.class,
+					() -> service.transformJson("{ \"day\": \"" + day + "\" }", version, List.of(field)),
+					day);
+		}
+	}
+
+	@Test
+	void DATE_형식이_없거나_지원하지_않으면_예외() {
+
+		TransformRuleFieldDto field = createField("day", "contractDate", "DATE", "Y");
+
+		assertThrows(IllegalArgumentException.class,
+				() -> service.transformJson("{ \"day\": \"20261224\" }", version, List.of(field)));
+
+		field.setValueFormat("ddMMyyyy");
+
+		assertThrows(IllegalArgumentException.class,
+				() -> service.transformJson("{ \"day\": \"24122026\" }", version, List.of(field)));
+	}
+
+	@Test
+	void DATE_선택필드_누락시_NULL() {
+
+		TransformRuleFieldDto field = createField("day", "contractDate", "DATE", "N");
+		field.setValueFormat("yy.MM.dd");
+
+		assertTrue(service.transformJson("{ \"day\": \"\" }", version, List.of(field)).get("contractDate").isNull());
 	}
 
 }
