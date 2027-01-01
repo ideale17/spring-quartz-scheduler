@@ -186,8 +186,13 @@ Quartz 동시 실행 제한과 작업 선점은 서로 다른 역할을 담당�
 - `DECIMAL`
 - `BOOLEAN`
 - `DATETIME`
+- `DATE`
 
 DATETIME은 현재 `EPOCH_MILLIS`와 `ISO_DATETIME` 형식을 지원한다.
+
+INTEGER와 DECIMAL은 `82,000`, `1,234.5`처럼 세 자리마다 쉼표가 있는 값도 숫자로 변환한다. `1,2`처럼 쉼표 위치가 올바르지 않으면 실패한다.
+
+DATE는 `yyyy-MM-dd`, `yyyyMMdd`, `yyyy.MM.dd`, `yyyy/MM/dd`, `yy.MM.dd` 형식 중 하나를 지정하며 결과는 `yyyy-MM-dd` 문자열이다. 두 자리 연도는 1970~2069년으로 해석하고(`70`은 1970년, `69`는 2069년), 존재하지 않는 날짜는 실패한다.
 
 필수 필드가 없거나 변환할 수 없는 값이면 오류를 발생시킨다. 선택 필드의 값이 없으면 JSON null로 처리한다.
 

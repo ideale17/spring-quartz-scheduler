@@ -973,7 +973,8 @@ CREATE TABLE sched_transform_rule_field (
                 'INTEGER',
                 'DECIMAL',
                 'BOOLEAN',
-                'DATETIME'
+                'DATETIME',
+                'DATE'
             )
         ),
 
@@ -1025,7 +1026,7 @@ COMMENT ON COLUMN sched_transform_rule_field.target_name
 IS '가공 결과 출력 필드명';
 
 COMMENT ON COLUMN sched_transform_rule_field.data_type
-IS '출력 데이터 타입(STRING, INTEGER, DECIMAL, BOOLEAN, DATETIME)';
+IS '출력 데이터 타입(STRING, INTEGER, DECIMAL, BOOLEAN, DATETIME, DATE)';
 
 COMMENT ON COLUMN sched_transform_rule_field.value_format
 IS '데이터 타입 변환을 위한 입력 형식';
