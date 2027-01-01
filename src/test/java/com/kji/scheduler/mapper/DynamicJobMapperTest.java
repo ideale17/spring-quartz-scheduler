@@ -21,6 +21,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.kji.scheduler.dto.JobHistoryDto;
+import com.kji.scheduler.dto.JobHistorySearchDto;
 import com.kji.scheduler.dto.JobInfoDto;
 import com.kji.scheduler.dto.JobListSearchDto;
 
@@ -131,6 +133,34 @@ class DynamicJobMapperTest {
 	@Test
 	void findsDistinctJobGroups() {
 		assertThat(mapper.findJobGroups()).containsExactly("DEFAULT", "apartment", "officetel");
+	}
+
+	@Test
+	void filtersHistoryByExactGroupAndKeepsGroupsOfDeletedJobs() throws Exception {
+		try (Statement statement = keepAlive.createStatement()) {
+			statement.execute("""
+					CREATE TABLE SCHED_EXEC_LOG (
+					    LOG_ID BIGINT PRIMARY KEY, FIRE_INSTANCE_ID VARCHAR(95), JOB_NAME VARCHAR(200), JOB_GROUP VARCHAR(200),
+					    TRIGGER_NAME VARCHAR(200), TRIGGER_GROUP VARCHAR(200), SCHEDULED_FIRE_TIME TIMESTAMP,
+					    ACTUAL_FIRE_TIME TIMESTAMP, FINISHED_AT TIMESTAMP, RUN_MILLIS BIGINT, STATUS VARCHAR(20),
+					    EXCEPTION_MESSAGE VARCHAR(4000), CREATED_AT TIMESTAMP
+					);
+					INSERT INTO SCHED_EXEC_LOG (LOG_ID, JOB_NAME, JOB_GROUP, CREATED_AT) VALUES
+					    (1, 'tradeJob', 'apartment', '2027-01-01 01:00:00'),
+					    (2, 'rentJob', 'apartmentRent', '2027-01-01 02:00:00'),
+					    (3, 'tradeJob', 'apartment', '2027-01-01 03:00:00'),
+					    (4, 'deletedJob', 'deletedGroup', '2027-01-01 04:00:00');
+					""");
+		}
+
+		// 이름이 겹치는 다른 그룹은 조회하지 않는다.
+		JobHistorySearchDto search = new JobHistorySearchDto();
+		search.setJobGroup("apartment");
+		assertThat(mapper.findJobHistory(search)).extracting(JobHistoryDto::getLogId).containsExactly(3L, 1L);
+		assertThat(mapper.countJobHistory(search)).isEqualTo(2);
+
+		// 등록된 Job이 없어도 이력에 있는 그룹은 선택할 수 있다.
+		assertThat(mapper.findJobHistoryGroups()).containsExactly("apartment", "apartmentRent", "deletedGroup");
 	}
 
 	private void assertJobs(JobListSearchDto search, String... expected) {

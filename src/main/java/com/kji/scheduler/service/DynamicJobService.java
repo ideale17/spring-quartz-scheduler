@@ -778,12 +778,13 @@ public class DynamicJobService {
         // 3. 검색 조건에 맞는 전체 실행 이력 건수를 조회한다.
         long totalCount = dynamicJobMapper.countJobHistory(searchDto);
 
-        // 4. 실행 이력 목록과 페이징 정보를 반환한다.
+        // 4. 실행 이력 목록과 페이징 정보, 그룹 선택 목록을 반환한다.
         return new JobHistoryPageDto(
                 content,
                 totalCount,
                 searchDto.getPage(),
-                searchDto.getSize()
+                searchDto.getSize(),
+                dynamicJobMapper.findJobHistoryGroups()
         );
         
     }

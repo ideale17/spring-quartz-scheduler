@@ -96,7 +96,7 @@ class GuestLoginSecurityTest {
 		job.setJobData(new byte[] {1, 2, 3});
 		when(dynamicJobService.getJobList(any())).thenReturn(new JobListPageDto(List.of(job), 1, 1, 10, List.of("DEFAULT")));
 		when(dashboardService.getDashboard()).thenReturn(new DashboardDto());
-		when(dynamicJobService.getJobHistory(any())).thenReturn(new JobHistoryPageDto(List.of(), 0, 1, 10));
+		when(dynamicJobService.getJobHistory(any())).thenReturn(new JobHistoryPageDto(List.of(), 0, 1, 10, List.of()));
 		when(rawDataService.getRawDataList(any())).thenReturn(new RawDataPageDto(List.of(), 0, 1, 10));
 		RawDataDetailDto rawData = new RawDataDetailDto();
 		rawData.setResponseBody("{\"result\":\"ok\"}");
