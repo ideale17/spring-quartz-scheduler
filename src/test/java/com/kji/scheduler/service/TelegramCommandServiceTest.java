@@ -75,7 +75,7 @@ class TelegramCommandServiceTest {
 		verify(dashboardMapper).findPipelineSummary(null,
 				LocalDateTime.of(2026, 12, 23, 15, 0), LocalDateTime.of(2026, 12, 24, 8, 11));
 		assertThat(sentMessage()).startsWith("""
-				[스케줄러] 오늘 현황 (12/24 17:11 기준)
+				[Data Pipeline Manager] 오늘 현황 (12/24 17:11 기준)
 				수집: 실행 3, 성공 3, 실패 0 (수집 데이터 0건)""");
 	}
 
@@ -96,7 +96,7 @@ class TelegramCommandServiceTest {
 		service.pollCommands();
 
 		assertThat(sentMessage()).isEqualTo("""
-				[스케줄러] 최근 실패 2건
+				[Data Pipeline Manager] 최근 실패 2건
 				12/24 16:31 수집 | 아파트매매_서울 - 연결 실패
 				12/24 15:02 가공 | 반복 경로에 해당하는 XML 데이터가 없습니다.""");
 	}
@@ -105,7 +105,7 @@ class TelegramCommandServiceTest {
 	void answersNoFailuresAndHelpForUnknownCommand() {
 		when(dashboardMapper.findRecentFailures(10)).thenReturn(List.of());
 
-		assertThat(service.buildReply("/fail")).isEqualTo("[스케줄러] 최근 실패가 없습니다.");
+		assertThat(service.buildReply("/fail")).isEqualTo("[Data Pipeline Manager] 최근 실패가 없습니다.");
 		assertThat(service.buildReply("/start")).isEqualTo(TelegramCommandService.HELP_MESSAGE);
 		assertThat(service.buildReply("안녕")).isEqualTo(TelegramCommandService.HELP_MESSAGE);
 	}

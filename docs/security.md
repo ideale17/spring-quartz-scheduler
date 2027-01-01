@@ -2,7 +2,7 @@
 
 ## 1. 개요
 
-Dynamic Scheduler는 Spring Security 기반의 세션 인증과 역할(Role) 기반 접근 제어를 사용한다.
+Data Pipeline Manager는 Spring Security 기반의 세션 인증과 역할(Role) 기반 접근 제어를 사용한다.
 
 주요 기능:
 

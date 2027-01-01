@@ -1,4 +1,4 @@
-# Coding Conventions — Dynamic Scheduler Backend
+# Coding Conventions — Data Pipeline Manager Backend
 
 ## 1. Java 코드 스타일
 

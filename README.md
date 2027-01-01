@@ -1,4 +1,4 @@
-# Dynamic Scheduler
+# Data Pipeline Manager
 
 Spring Boot와 Quartz 기반의 동적 스케줄 관리 및 데이터 처리 시스템입니다.
 
@@ -109,7 +109,7 @@ Spring Security 기반 인증과 역할별 접근 제어를 제공합니다.
 
 ## Architecture
 
-Dynamic Scheduler는 Spring Boot 기반의 백엔드와 Vue 3 기반의 관리자 웹 UI로 구성됩니다.
+Data Pipeline Manager는 Spring Boot 기반의 백엔드와 Vue 3 기반의 관리자 웹 UI로 구성됩니다.
 
 Quartz를 사용하여 스케줄을 동적으로 관리하고, JDBC JobStore를 통해 Job 및 Trigger 정보를 PostgreSQL에 영속화합니다.
 
@@ -596,7 +596,7 @@ spring-quartz-scheduler/
 
 ## Related Repositories
 
-- [Scheduler UI](https://github.com/ideale17/scheduler-ui) — Vue 3 기반 관리자 웹 애플리케이션
+- [Data Pipeline Manager UI](https://github.com/ideale17/scheduler-ui) — Vue 3 기반 관리자 웹 애플리케이션
 
 ---
 

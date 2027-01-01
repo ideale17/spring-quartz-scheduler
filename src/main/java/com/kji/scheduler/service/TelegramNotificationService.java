@@ -148,7 +148,7 @@ public class TelegramNotificationService {
 		try {
 			DashboardPipelineSummaryDto summary = dashboardMapper.findPipelineSummary(null, start, end);
 			telegramClient.sendMessage(buildSummaryMessage(
-					"[스케줄러] " + DATE_FORMAT.format(summaryDate) + " 처리 요약", summary));
+					"[Data Pipeline Manager] " + DATE_FORMAT.format(summaryDate) + " 처리 요약", summary));
 		} catch (Exception e) {
 			log.warn("텔레그램 하루 요약 조회 실패. summaryDate: {}", summaryDate, e);
 		}
@@ -165,7 +165,7 @@ public class TelegramNotificationService {
 	String buildFailureMessage(List<DashboardFailureSummaryDto> failures, LocalDateTime from, LocalDateTime to) {
 
 		StringBuilder message = new StringBuilder()
-				.append("[스케줄러] 실패 알림 (")
+				.append("[Data Pipeline Manager] 실패 알림 (")
 				.append(TIME_FORMAT.format(toDisplayTime(from)))
 				.append(" ~ ")
 				.append(TIME_FORMAT.format(toDisplayTime(to)))

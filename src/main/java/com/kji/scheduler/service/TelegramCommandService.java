@@ -43,7 +43,7 @@ public class TelegramCommandService {
 	private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("MM/dd HH:mm");
 
 	static final String HELP_MESSAGE = """
-			[스케줄러] 명령 목록
+			[Data Pipeline Manager] 명령 목록
 			/status 오늘 수집, 가공, 적재 현황
 			/fail 최근 실패 10건
 			/help 명령 목록""";
@@ -170,7 +170,7 @@ public class TelegramCommandService {
 			};
 		} catch (Exception e) {
 			log.warn("텔레그램 명령 조회 실패. command: {}", command, e);
-			return "[스케줄러] 조회 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.";
+			return "[Data Pipeline Manager] 조회 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.";
 		}
 	}
 
@@ -191,7 +191,7 @@ public class TelegramCommandService {
 		DashboardPipelineSummaryDto summary = dashboardMapper.findPipelineSummary(null, start, now);
 
 		return TelegramNotificationService.buildSummaryMessage(
-				"[스케줄러] 오늘 현황 (" + TIME_FORMAT.format(toDisplayTime(now)) + " 기준)", summary);
+				"[Data Pipeline Manager] 오늘 현황 (" + TIME_FORMAT.format(toDisplayTime(now)) + " 기준)", summary);
 	}
 
 	/**
@@ -203,10 +203,10 @@ public class TelegramCommandService {
 
 		List<RecentFailureDto> failures = dashboardMapper.findRecentFailures(RECENT_FAILURE_LIMIT);
 
-		if (failures.isEmpty()) return "[스케줄러] 최근 실패가 없습니다.";
+		if (failures.isEmpty()) return "[Data Pipeline Manager] 최근 실패가 없습니다.";
 
 		StringBuilder message = new StringBuilder()
-				.append("[스케줄러] 최근 실패 ").append(failures.size()).append("건");
+				.append("[Data Pipeline Manager] 최근 실패 ").append(failures.size()).append("건");
 
 		for (RecentFailureDto failure : failures) {
 
