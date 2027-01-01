@@ -9,8 +9,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
+import java.time.temporal.ChronoField;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -38,13 +40,13 @@ import com.kji.scheduler.dto.TransformRuleVersionDto;
 @Service
 public class TransformEngineService {
 	
-	// DATE 타입에서 선택할 수 있는 원본 날짜 형식. 두 자리 연도는 2000년대로 해석한다.
+	// DATE 타입에서 선택할 수 있는 원본 날짜 형식. 두 자리 연도는 1970~2069년으로 해석한다.
 	static final Map<String, DateTimeFormatter> DATE_FORMATTERS = Map.of(
 			"yyyy-MM-dd", createDateFormatter("uuuu-MM-dd"),
 			"yyyyMMdd", createDateFormatter("uuuuMMdd"),
 			"yyyy.MM.dd", createDateFormatter("uuuu.MM.dd"),
 			"yyyy/MM/dd", createDateFormatter("uuuu/MM/dd"),
-			"yy.MM.dd", createDateFormatter("uu.MM.dd")
+			"yy.MM.dd", createTwoDigitYearDateFormatter(".MM.dd")
 	);
 	
 	// 세 자리마다 쉼표가 있는 숫자(예: 82,000 / -1,234.5)
@@ -357,6 +359,21 @@ public class TransformEngineService {
 	 */
 	private static DateTimeFormatter createDateFormatter(String pattern) {
 		return DateTimeFormatter.ofPattern(pattern).withResolverStyle(ResolverStyle.STRICT);
+	}
+	
+	/**
+	 * 두 자리 연도로 시작하는 날짜 변환기를 생성한다.
+	 * PostgreSQL to_date와 같이 70~99는 1900년대, 00~69는 2000년대로 해석한다.
+	 *
+	 * @param monthDayPattern 연도 뒤에 오는 월일 형식
+	 * @return 날짜 변환기
+	 */
+	private static DateTimeFormatter createTwoDigitYearDateFormatter(String monthDayPattern) {
+		return new DateTimeFormatterBuilder()
+				.appendValueReduced(ChronoField.YEAR, 2, 2, 1970)
+				.appendPattern(monthDayPattern)
+				.toFormatter()
+				.withResolverStyle(ResolverStyle.STRICT);
 	}
 	
 	/**

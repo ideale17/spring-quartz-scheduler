@@ -614,6 +614,31 @@ class TransformEngineServiceTest {
 	}
 
 	@Test
+	void DATE_두자리_연도를_1970년부터_2069년으로_해석() {
+
+		TransformRuleFieldDto field = createField("day", "contractDate", "DATE", "Y");
+		field.setValueFormat("yy.MM.dd");
+
+		Map<String, String> samples = Map.of(
+				"70.01.01", "1970-01-01",
+				"99.12.24", "1999-12-24",
+				"00.02.29", "2000-02-29",
+				"26.10.28", "2026-10-28",
+				"69.12.31", "2069-12-31");
+
+		samples.forEach((value, expected) -> assertEquals(expected,
+				service.transformJson("{ \"day\": \"" + value + "\" }", version, List.of(field))
+						.get("contractDate").asText(), value));
+
+		// 존재하지 않는 날짜와 네 자리 연도는 거부한다.
+		for (String day : List.of("26.02.30", "2026.10.28")) {
+			assertThrows(IllegalArgumentException.class,
+					() -> service.transformJson("{ \"day\": \"" + day + "\" }", version, List.of(field)),
+					day);
+		}
+	}
+
+	@Test
 	void DATE_JSON숫자와_XML문자열_변환() {
 
 		TransformRuleFieldDto field = createField("day", "contractDate", "DATE", "Y");
