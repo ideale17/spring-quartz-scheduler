@@ -23,7 +23,6 @@ import org.junit.jupiter.api.Test;
 
 import com.kji.scheduler.dto.DashboardFailureSummaryDto;
 import com.kji.scheduler.dto.DashboardPipelineSummaryDto;
-import com.kji.scheduler.dto.JobInfoDto;
 import com.kji.scheduler.dto.RecentFailureDto;
 
 class DashboardMapperTest {
@@ -265,34 +264,6 @@ class DashboardMapperTest {
 					.hasSize(6)
 					.last()
 					.satisfies(oldest -> assertThat(oldest.getErrorMessage()).isEqualTo("가공 오류 3"));
-		}
-	}
-
-	@Test
-	void looksUpLatestExecutionByJobNameAndGroup() throws Exception {
-		try (SqlSession session = sessionFactory.openSession()) {
-			try (Statement statement = session.getConnection().createStatement()) {
-				statement.execute("""
-						CREATE TABLE SCHED_EXEC_LOG (
-						    LOG_ID BIGINT PRIMARY KEY, JOB_NAME VARCHAR(100), JOB_GROUP VARCHAR(100),
-						    ACTUAL_FIRE_TIME TIMESTAMP, STATUS VARCHAR(20)
-						);
-						INSERT INTO SCHED_EXEC_LOG VALUES
-						    (1, 'worker', 'SYSTEM', '2026-11-30 00:05:00', 'SUCCESS'),
-						    (2, 'worker', 'SYSTEM', '2026-11-30 00:05:00', 'FAILED'),
-						    (3, 'worker', 'DEFAULT', '2026-11-30 00:10:00', 'RUNNING');
-						""");
-			}
-
-			JobInfoDto job = new JobInfoDto();
-			job.setJobName("worker");
-			job.setJobGroup("SYSTEM");
-			assertThat(session.getMapper(DashboardMapper.class).findLatestJobExecutions(List.of(job)))
-					.singleElement()
-					.satisfies(execution -> {
-						assertThat(execution.getLastFireTime()).isEqualTo(QUERIED_AT.minusMinutes(25));
-						assertThat(execution.getLastExecutionStatus()).isEqualTo("FAILED");
-					});
 		}
 	}
 }

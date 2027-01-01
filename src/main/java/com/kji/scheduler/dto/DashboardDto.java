@@ -23,6 +23,5 @@ public class DashboardDto {
     
     private LocalDateTime queriedAt;
     private DashboardPipelineSummaryDto pipelineSummary;
-    private List<DashboardJobStatusDto> pipelineJobs;
     
 }
