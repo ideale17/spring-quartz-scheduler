@@ -25,6 +25,8 @@ import com.kji.scheduler.dto.JobHistoryDto;
 import com.kji.scheduler.dto.JobHistoryPageDto;
 import com.kji.scheduler.dto.JobHistorySearchDto;
 import com.kji.scheduler.dto.JobInfoDto;
+import com.kji.scheduler.dto.JobListPageDto;
+import com.kji.scheduler.dto.JobListSearchDto;
 import com.kji.scheduler.dto.MisfirePolicy;
 import com.kji.scheduler.dto.JobBatchResultDto;
 import com.kji.scheduler.dto.JobTargetDto;
@@ -425,22 +427,30 @@ public class DynamicJobService {
     }
         
 	/**
-	 * DB에서 Job 목록을 조회한 후 Quartz Scheduler API 기준 Trigger 상태를 조회한다.
+	 * 검색 조건에 맞는 Job 목록과 트리거 상태를 조회한다.
 	 *
-	 * @return 트리거 상태를 포함한 Job 목록
-	 * @throws SchedulerException Job 목록 조회 중 Quartz 오류가 발생한 경우
+	 * @param searchDto Job 목록 검색 조건과 페이징 정보
+	 * @return 페이지 정보와 그룹 선택 목록을 포함한 Job 목록
+	 * @throws SchedulerException 트리거 상태 조회 중 Quartz 오류가 발생한 경우
 	 */
-    public List<JobInfoDto> getAllScheduledJobs() throws SchedulerException {
+    public JobListPageDto getJobList(JobListSearchDto searchDto) throws SchedulerException {
     	
-    	// 1. DB에 저장된 Job 및 Trigger 정보를 조회한다.
-        List<JobInfoDto> jobList = dynamicJobMapper.findAllJobList();
+    	// 1. 검색 조건에 맞는 현재 페이지의 Job 및 Trigger 정보를 조회한다.
+        List<JobInfoDto> jobList = dynamicJobMapper.findJobList(searchDto);
         
         // 2. Quartz Scheduler API 기준 Trigger 상태를 추가한다.
         for (JobInfoDto jobInfo : jobList) {
             setSchedulerTriggerState(jobInfo);
         }
         
-        return jobList;
+        // 3. Job 목록과 페이징 정보, 그룹 선택 목록을 반환한다.
+        return new JobListPageDto(
+                jobList,
+                dynamicJobMapper.countJobList(searchDto),
+                searchDto.getPage(),
+                searchDto.getSize(),
+                dynamicJobMapper.findJobGroups()
+        );
         
     }
     

@@ -36,6 +36,7 @@ import com.kji.scheduler.dto.ExternalApiDto;
 import com.kji.scheduler.dto.ExternalApiPagingDto;
 import com.kji.scheduler.dto.JobHistoryPageDto;
 import com.kji.scheduler.dto.JobInfoDto;
+import com.kji.scheduler.dto.JobListPageDto;
 import com.kji.scheduler.dto.RawDataDetailDto;
 import com.kji.scheduler.dto.RawDataPageDto;
 import com.kji.scheduler.dto.SchedulerInfoDto;
@@ -93,7 +94,7 @@ class GuestLoginSecurityTest {
 		JobInfoDto job = new JobInfoDto();
 		job.setJobName("existing-job");
 		job.setJobData(new byte[] {1, 2, 3});
-		when(dynamicJobService.getAllScheduledJobs()).thenReturn(List.of(job));
+		when(dynamicJobService.getJobList(any())).thenReturn(new JobListPageDto(List.of(job), 1, 1, 10, List.of("DEFAULT")));
 		when(dashboardService.getDashboard()).thenReturn(new DashboardDto());
 		when(dynamicJobService.getJobHistory(any())).thenReturn(new JobHistoryPageDto(List.of(), 0, 1, 10));
 		when(rawDataService.getRawDataList(any())).thenReturn(new RawDataPageDto(List.of(), 0, 1, 10));
@@ -130,8 +131,8 @@ class GuestLoginSecurityTest {
 				.andExpect(jsonPath("$.roles[0]").value("ROLE_GUEST"));
 		mvc.perform(get("/dashboard/info").session(session)).andExpect(status().isOk());
 		mvc.perform(get("/jobs/list").session(session)).andExpect(status().isOk())
-				.andExpect(jsonPath("$[0].jobName").value("existing-job"))
-				.andExpect(jsonPath("$[0].jobData").value("AQID"));
+				.andExpect(jsonPath("$.content[0].jobName").value("existing-job"))
+				.andExpect(jsonPath("$.content[0].jobData").value("AQID"));
 		mvc.perform(get("/jobs/history").session(session)).andExpect(status().isOk());
 		mvc.perform(get("/scheduler/info").session(session)).andExpect(status().isOk());
 		mvc.perform(get("/raw-data/list").session(session)).andExpect(status().isOk());

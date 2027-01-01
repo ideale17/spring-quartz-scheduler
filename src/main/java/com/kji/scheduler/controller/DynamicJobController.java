@@ -17,7 +17,8 @@ import org.springframework.web.bind.annotation.RestController;
 import com.kji.scheduler.dto.CreateJobRequest;
 import com.kji.scheduler.dto.JobHistoryPageDto;
 import com.kji.scheduler.dto.JobHistorySearchDto;
-import com.kji.scheduler.dto.JobInfoDto;
+import com.kji.scheduler.dto.JobListPageDto;
+import com.kji.scheduler.dto.JobListSearchDto;
 import com.kji.scheduler.dto.JobBatchRequest;
 import com.kji.scheduler.dto.JobBatchResponse;
 import com.kji.scheduler.dto.ScheduleType;
@@ -144,12 +145,13 @@ public class DynamicJobController {
 	/**
 	 * 등록된 Quartz Job 목록 조회 요청을 처리한다.
 	 *
-	 * @return 등록된 Job 목록
+	 * @param searchDto Job 목록 검색 조건
+	 * @return 페이지 정보와 그룹 선택 목록을 포함한 Job 목록
 	 * @throws SchedulerException Job 목록 조회 중 Quartz 오류가 발생한 경우
 	 */
     @GetMapping("/list")
-    public List<JobInfoDto> listAllJobs() throws SchedulerException {
-        return dynamicJobService.getAllScheduledJobs();
+    public JobListPageDto listJobs(JobListSearchDto searchDto) throws SchedulerException {
+        return dynamicJobService.getJobList(searchDto);
     }
     
     
