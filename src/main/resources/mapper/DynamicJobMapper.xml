@@ -5,8 +5,8 @@
 
 <mapper namespace="com.kji.scheduler.mapper.DynamicJobMapper">
 
-	<!-- 등록된 모든 Job + Trigger 정보 조회 -->
-	<select id="findAllJobList" resultType="com.kji.scheduler.dto.JobInfoDto">
+	<!-- Job + Trigger 정보 조회 공통 부분 -->
+	<sql id="selectJobWithTrigger">
         SELECT 
             JD.JOB_NAME           AS JOB_NAME,
             JD.JOB_GROUP          AS JOB_GROUP,
@@ -40,7 +40,59 @@
         LEFT JOIN QRTZ_SIMPLE_TRIGGERS ST
           ON TR.TRIGGER_NAME = ST.TRIGGER_NAME
          AND TR.TRIGGER_GROUP = ST.TRIGGER_GROUP
-       ORDER BY JD.JOB_GROUP, JD.JOB_NAME
+	</sql>
+	
+	<!-- 등록된 모든 Job + Trigger 정보 조회 -->
+	<select id="findAllJobList" resultType="com.kji.scheduler.dto.JobInfoDto">
+        <include refid="selectJobWithTrigger"/>
+        ORDER BY JD.JOB_GROUP, JD.JOB_NAME
+	</select>
+	
+	<!-- Job 목록 검색 조건 -->
+	<sql id="jobListCondition">
+        WHERE 1=1
+        <if test="jobName != null and jobName != ''">
+            AND UPPER(JD.JOB_NAME) LIKE '%' || UPPER(#{jobName}) || '%'
+        </if>
+        <if test="jobGroup != null and jobGroup != ''">
+            AND JD.JOB_GROUP = #{jobGroup}
+        </if>
+        <!-- DB 내부 상태를 scheduler.getTriggerState()와 같은 기준으로 바꿔 비교한다. -->
+        <if test="triggerState != null and triggerState != ''">
+            AND CASE
+                    WHEN TR.TRIGGER_STATE IS NULL OR TR.TRIGGER_STATE = 'DELETED' THEN 'NONE'
+                    WHEN TR.TRIGGER_STATE IN ('PAUSED', 'PAUSED_BLOCKED') THEN 'PAUSED'
+                    WHEN TR.TRIGGER_STATE IN ('COMPLETE', 'ERROR', 'BLOCKED') THEN TR.TRIGGER_STATE
+                    ELSE 'NORMAL'
+                END = #{triggerState}
+        </if>
+	</sql>
+	
+	<!-- 검색 조건에 맞는 Job + Trigger 정보 조회 -->
+	<select id="findJobList" resultType="com.kji.scheduler.dto.JobInfoDto">
+        <include refid="selectJobWithTrigger"/>
+        <include refid="jobListCondition"/>
+        ORDER BY JD.JOB_GROUP, JD.JOB_NAME
+        OFFSET #{offset} ROWS
+        FETCH NEXT #{size} ROWS ONLY
+	</select>
+	
+	<!-- 검색 조건에 맞는 Job 건수 조회 -->
+	<select id="countJobList" resultType="long">
+        SELECT COUNT(*)
+        FROM QRTZ_JOB_DETAILS JD
+        LEFT JOIN QRTZ_TRIGGERS TR
+          ON JD.JOB_NAME = TR.JOB_NAME
+         AND JD.JOB_GROUP = TR.JOB_GROUP
+         AND TR.TRIGGER_NAME = JD.JOB_NAME || 'Trigger'
+        <include refid="jobListCondition"/>
+	</select>
+	
+	<!-- 등록된 Job 그룹 조회 -->
+	<select id="findJobGroups" resultType="string">
+        SELECT DISTINCT JOB_GROUP
+        FROM QRTZ_JOB_DETAILS
+        ORDER BY JOB_GROUP
 	</select>
 	
 	<!-- 등록된 단건 Job + Trigger 정보 조회 -->
