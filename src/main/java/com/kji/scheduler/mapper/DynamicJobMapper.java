@@ -71,4 +71,11 @@ public interface DynamicJobMapper {
 	 */
 	long countJobHistory(JobHistorySearchDto searchDto);
 	
+	/**
+	 * Job 실행 이력에 있는 그룹 목록을 이름순으로 조회한다.
+	 *
+	 * @return 중복을 제거한 Job 그룹 목록
+	 */
+	List<String> findJobHistoryGroups();
+	
 }

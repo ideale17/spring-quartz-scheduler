@@ -156,7 +156,7 @@
             AND JOB_NAME LIKE '%' || #{jobName} || '%'
         </if>
         <if test="jobGroup != null and jobGroup != ''">
-            AND JOB_GROUP LIKE '%' || #{jobGroup} || '%'
+            AND JOB_GROUP = #{jobGroup}
         </if>
         <if test="status != null and status != ''">
             AND STATUS = #{status}
@@ -180,7 +180,7 @@
             AND JOB_NAME LIKE '%' || #{jobName} || '%'
         </if>
         <if test="jobGroup != null and jobGroup != ''">
-            AND JOB_GROUP LIKE '%' || #{jobGroup} || '%'
+            AND JOB_GROUP = #{jobGroup}
         </if>
         <if test="status != null and status != ''">
             AND STATUS = #{status}
@@ -192,6 +192,14 @@
             AND ACTUAL_FIRE_TIME <![CDATA[ < ]]> #{endDateExclusive}
         </if>
     
+	</select>
+	
+	<!-- Job 실행 이력에 있는 그룹 조회 -->
+	<select id="findJobHistoryGroups" resultType="string">
+        SELECT DISTINCT JOB_GROUP
+        FROM SCHED_EXEC_LOG
+        WHERE JOB_GROUP IS NOT NULL
+        ORDER BY JOB_GROUP
 	</select>
 	
 </mapper>
