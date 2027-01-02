@@ -387,13 +387,17 @@ src/main/resources/db/postgresql/
 | File | Description |
 | --- | --- |
 | `01_quartz.sql` | Quartz JDBC JobStore 테이블 생성 |
-| `02_scheduler.sql` | 스케줄러, 외부 API, 데이터 수집, 가공, 적재 관련 테이블과 아파트 실거래 적재 테이블 생성 |
+| `02_scheduler.sql` | 스케줄러, 외부 API, 데이터 수집, 가공, 적재 관련 테이블 생성 |
 | `03_security.sql` | 사용자 및 권한 관련 테이블 생성 |
 | `04_init_data.sql` | 기본 권한 데이터 등록 |
 
 Quartz Schema 자동 생성을 사용하지 않으므로 최초 실행 전에 SQL 파일을 직접 적용해야 합니다.
 
 > **주의:** `01_quartz.sql`에는 기존 Quartz 테이블을 삭제하는 구문이 포함되어 있습니다. 데이터 손실을 방지하기 위해 신규 데이터베이스에서 실행하세요.
+
+#### 업무 테이블
+
+가공 데이터를 적재할 업무 테이블은 직접 만듭니다. `analysis_load_source_id`, `source_item_no` 컬럼이 있는 테이블만 적재 대상으로 선택할 수 있습니다. 작성 예시는 `business/real_estate_sale_trade.sql`(아파트 매매 실거래)을 참고하세요.
 
 #### 기존 데이터베이스 업데이트
 
@@ -618,6 +622,7 @@ spring-quartz-scheduler/
 │   │   │   └── SchedulerApplication.java
 │   │   └── resources/
 │   │       ├── db/postgresql/
+│   │       │   ├── business/      # 업무 테이블 SQL (선택)
 │   │       │   ├── migration/     # DB 스키마 마이그레이션 SQL
 │   │       │   ├── 01_quartz.sql
 │   │       │   ├── 02_scheduler.sql
