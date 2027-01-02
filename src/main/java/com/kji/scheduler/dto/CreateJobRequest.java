@@ -12,6 +12,7 @@ public class CreateJobRequest {
 	private String jobClassName;
     private String jobName;
     private String jobGroup = "default";
+    private String description;  // Job 설명 (최대 250자)
     private ScheduleType scheduleType;
     private String scheduleExpr;
     private MisfirePolicy misfirePolicy = MisfirePolicy.SMART_POLICY;

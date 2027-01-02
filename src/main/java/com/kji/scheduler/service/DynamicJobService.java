@@ -43,6 +43,8 @@ import com.kji.scheduler.repository.JobClassRegistry;
 @Service
 public class DynamicJobService {
 	
+	private static final int MAX_DESCRIPTION_LENGTH = 250;
+	
 	private final Scheduler scheduler;
 	private final JobClassRegistry jobClassRegistry;
 	private final DynamicJobMapper dynamicJobMapper;
@@ -85,6 +87,7 @@ public class DynamicJobService {
         // 2. JobDetail 생성
         JobDetail jobDetail = JobBuilder.newJob(jobClass)
                 .withIdentity(jobName, jobGroup)
+                .withDescription(normalizeDescription(request.getDescription()))
                 .usingJobData(dataMap)
                 .build();
         
@@ -376,8 +379,8 @@ public class DynamicJobService {
 	        throw new IllegalArgumentException("지원하지 않는 스케줄 타입입니다: " + scheduleType);
 	    }
 	    
-	    // 5. Job 파라미터가 전달된 경우 JobDataMap을 수정
-	    if (request.getParams() != null) {
+	    // 5. Job 파라미터나 설명이 전달된 경우 JobDetail을 수정
+	    if (request.getParams() != null || request.getDescription() != null) {
 	    	
 	        JobDetail jobDetail = scheduler.getJobDetail(jobKey);
 	        
@@ -385,21 +388,29 @@ public class DynamicJobService {
 	            throw new SchedulerException("수정할 Job 정보를 조회할 수 없습니다: " + jobName + "/" + jobGroup);
 	        }
 	        
-	        JobDataMap dataMap = new JobDataMap(request.getParams());
+	        JobBuilder jobBuilder = jobDetail.getJobBuilder();
+	        
+	        // 5-1. 파라미터가 전달된 경우 JobDataMap을 교체한다.
+	        if (request.getParams() != null) {
+	            JobDataMap dataMap = new JobDataMap(request.getParams());
 
-	        if (jobDetail.getJobClass() == TransformWorkerJob.class) {
-	            TransformWorkerJob.resolveBatchSize(dataMap);
-	        }
+	            if (jobDetail.getJobClass() == TransformWorkerJob.class) {
+	                TransformWorkerJob.resolveBatchSize(dataMap);
+	            }
 
-	        if (jobDetail.getJobClass() == AnalysisLoadWorkerJob.class) {
-	            AnalysisLoadWorkerJob.resolveBatchSize(dataMap);
+	            if (jobDetail.getJobClass() == AnalysisLoadWorkerJob.class) {
+	                AnalysisLoadWorkerJob.resolveBatchSize(dataMap);
+	            }
+	            
+	            jobBuilder.setJobData(dataMap);
 	        }
 	        
-	        JobDetail updatedJobDetail = jobDetail.getJobBuilder()
-	        		.setJobData(dataMap)
-	        		.build();
+	        // 5-2. 설명이 전달된 경우에만 변경하고, 빈 값이면 설명을 지운다.
+	        if (request.getDescription() != null) {
+	            jobBuilder.withDescription(normalizeDescription(request.getDescription()));
+	        }
 	        
-	        scheduler.addJob(updatedJobDetail, true, true);
+	        scheduler.addJob(jobBuilder.build(), true, true);
 	    }
 	    
 	    // 6. 기존 Trigger를 새 Trigger로 교체한다.
@@ -411,6 +422,27 @@ public class DynamicJobService {
 	    }
 	    
 	    return updated;
+	}
+	
+	/**
+	 * Job 설명의 앞뒤 공백을 제거하고 길이를 검증한다.
+	 *
+	 * @param description 입력받은 Job 설명
+	 * @return 정리한 Job 설명. 값이 없거나 공백이면 null
+	 */
+	private String normalizeDescription(String description) {
+		
+		if (description == null || description.isBlank()) {
+			return null;
+		}
+		
+		String normalized = description.trim();
+		
+		if (normalized.length() > MAX_DESCRIPTION_LENGTH) {
+			throw new IllegalArgumentException("Job 설명은 " + MAX_DESCRIPTION_LENGTH + "자 이하로 입력해야 합니다.");
+		}
+		
+		return normalized;
 	}
 	
 	/**

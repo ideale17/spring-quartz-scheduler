@@ -35,7 +35,7 @@ Quartz Job은 실행 진입점 역할을 담당하며 실제 업무 처리는 Se
 
 1. `JobClassRegistry`에서 등록 가능한 Job 클래스를 조회한다.
 2. 요청 파라미터로 `JobDataMap`을 생성한다.
-3. `JobDetail`과 Trigger를 생성한다.
+3. `JobDetail`과 Trigger를 생성한다. Job 설명은 `JobBuilder.withDescription()`으로 저장한다 (`QRTZ_JOB_DETAILS.DESCRIPTION`, 최대 250자).
 4. 기존 Job의 중복 여부를 확인한다.
 5. `scheduler.scheduleJob()`으로 등록한다.
 
@@ -50,6 +50,7 @@ Trigger는 현재 일반 등록 흐름에서 `jobName + "Trigger"`와 `jobGroup`
 - 기존 Job 및 Trigger의 존재 여부를 확인한다.
 - 새로운 스케줄과 Misfire 정책을 적용한다.
 - 파라미터가 전달되면 JobDataMap을 갱신한다.
+- 설명이 전달되면 Job 설명을 갱신한다. 전달되지 않으면(null) 기존 설명을 유지하고, 빈 값이면 지운다.
 - `scheduler.rescheduleJob()`으로 Trigger를 교체한다.
 - 기존 Trigger가 PAUSED 상태였다면 변경 후 중지 상태를 복원한다.
 
