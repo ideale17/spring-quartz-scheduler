@@ -38,7 +38,7 @@ public class SecurityConfig {
 
 	private static final String[] GUEST_READ_ENDPOINTS = {
 			"/auth/me", "/dashboard/info", "/jobs/list", "/jobs/history", "/scheduler/info",
-			"/external-api/list", "/external-api/detail", "/external-api/paging", "/external-api/params",
+			"/external-api/list", "/external-api/page", "/external-api/detail", "/external-api/paging", "/external-api/params",
 			"/external-api/call-history", "/external-api/call-history/detail", "/external-api/call-history/attempt-detail",
 			"/external-api/call-history/resume-point", "/external-api/call-history/status",
 			"/transform-auto-config/list", "/raw-data/list", "/raw-data/detail",

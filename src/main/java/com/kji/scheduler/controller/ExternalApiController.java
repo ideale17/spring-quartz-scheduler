@@ -53,8 +53,9 @@ public class ExternalApiController {
 	}
 	
 	/**
-	 * External API 목록 조회 요청을 처리한다.
+	 * 선택 목록에 사용할 전체 External API 목록 조회 요청을 처리한다.
 	 *
+	 * @param searchDto External API 검색조건 (페이징 정보는 사용하지 않는다)
 	 * @return External API 목록 또는 오류 메시지를 담은 HTTP 응답
 	 */
 	@GetMapping("/list")
@@ -63,6 +64,27 @@ public class ExternalApiController {
 		try {
 			
 			return ResponseEntity.ok(externalApiService.getExternalApiList(searchDto));
+			
+		} catch (IllegalArgumentException e) {
+			return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
+			
+		} catch (Exception e) {
+			return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("External API 목록 조회 실패: " + e.getMessage());
+		}
+	}
+	
+	/**
+	 * External API 목록의 페이지 단위 조회 요청을 처리한다.
+	 *
+	 * @param searchDto External API 검색조건과 페이징 정보
+	 * @return 페이지 정보를 포함한 External API 목록 또는 오류 메시지를 담은 HTTP 응답
+	 */
+	@GetMapping("/page")
+	public ResponseEntity<?> getExternalApiPage(ExternalApiSearchDto searchDto) {
+		
+		try {
+			
+			return ResponseEntity.ok(externalApiService.getExternalApiPage(searchDto));
 			
 		} catch (IllegalArgumentException e) {
 			return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
