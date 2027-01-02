@@ -309,6 +309,7 @@ PostgreSQL 스키마 관련 SQL은 다음 경로에서 관리한다.
 - `src/main/resources/db/postgresql/01_quartz.sql`
 - `src/main/resources/db/postgresql/02_scheduler.sql`
 - `src/main/resources/db/postgresql/03_security.sql`
+- `src/main/resources/db/postgresql/business/`: 업무 테이블 SQL (선택)
 
 ### 스키마 변경
 
