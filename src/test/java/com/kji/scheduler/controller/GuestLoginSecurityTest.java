@@ -37,6 +37,7 @@ import com.kji.scheduler.dto.ExternalApiPagingDto;
 import com.kji.scheduler.dto.JobHistoryPageDto;
 import com.kji.scheduler.dto.JobInfoDto;
 import com.kji.scheduler.dto.JobListPageDto;
+import com.kji.scheduler.dto.PageDto;
 import com.kji.scheduler.dto.RawDataDetailDto;
 import com.kji.scheduler.dto.RawDataPageDto;
 import com.kji.scheduler.dto.SchedulerInfoDto;
@@ -108,6 +109,7 @@ class GuestLoginSecurityTest {
 		ExternalApiDto externalApi = new ExternalApiDto();
 		externalApi.setApiName("existing-api");
 		when(externalApiService.getExternalApiDetail(1L)).thenReturn(externalApi);
+		when(externalApiService.getExternalApiPage(any())).thenReturn(new PageDto<>(List.of(externalApi), 1, 1, 10));
 		when(externalApiService.getExternalApiPaging(1L)).thenReturn(new ExternalApiPagingDto());
 		when(externalApiService.getExternalApiParamList(1L)).thenReturn(List.of());
 		when(transformAutoConfigService.getTransformAutoConfigList(1L)).thenReturn(List.of());
@@ -139,6 +141,11 @@ class GuestLoginSecurityTest {
 		mvc.perform(get("/raw-data/list")).andExpect(status().isUnauthorized());
 		mvc.perform(get("/raw-data/detail").param("rawDataId", "1").session(session))
 				.andExpect(status().isOk()).andExpect(jsonPath("$.responseBody").value("{\"result\":\"ok\"}"));
+		mvc.perform(get("/external-api/list").session(session)).andExpect(status().isOk());
+		mvc.perform(get("/external-api/page").session(session)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.content[0].apiName").value("existing-api"))
+				.andExpect(jsonPath("$.totalCount").value(1));
+		mvc.perform(get("/external-api/page")).andExpect(status().isUnauthorized());
 		mvc.perform(get("/external-api/detail").param("externalApiId", "1").session(session))
 				.andExpect(status().isOk()).andExpect(jsonPath("$.apiName").value("existing-api"));
 		for (String path : List.of("/external-api/paging", "/external-api/params", "/transform-auto-config/list")) {

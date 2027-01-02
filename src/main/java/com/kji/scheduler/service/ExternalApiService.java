@@ -25,6 +25,7 @@ import com.kji.scheduler.dto.ExternalApiParamRepeatValueDto;
 import com.kji.scheduler.dto.ExternalApiRequestDto;
 import com.kji.scheduler.dto.ExternalApiSearchDto;
 import com.kji.scheduler.dto.JobInfoDto;
+import com.kji.scheduler.dto.PageDto;
 import com.kji.scheduler.dto.TransformAutoConfigRequestDto;
 import com.kji.scheduler.mapper.ExternalApiMapper;
 import com.kji.scheduler.mapper.TransformAutoConfigMapper;
@@ -74,6 +75,50 @@ public class ExternalApiService {
 	 */
 	public List<ExternalApiDto> getExternalApiList(ExternalApiSearchDto searchDto) {
 		
+		// 1. 검색조건을 검증한다.
+		validateSearchCondition(searchDto);
+		
+		// 2. 검색조건에 해당하는 전체 External API 목록을 조회한다.
+		return externalApiMapper.findExternalApiList(searchDto);
+	}
+	
+	/**
+	 * 검색조건을 기준으로 External API 목록을 페이지 단위로 조회한다.
+	 *
+	 * @param searchDto External API 검색조건과 페이징 정보
+	 * @return 현재 페이지의 External API 목록과 페이징 정보
+	 * @throws IllegalArgumentException 검색조건이나 페이징 정보가 올바르지 않은 경우
+	 */
+	public PageDto<ExternalApiDto> getExternalApiPage(ExternalApiSearchDto searchDto) {
+		
+		// 1. 검색조건과 페이징 정보를 검증한다.
+		validateSearchCondition(searchDto);
+		
+		if (searchDto.getPage() < 1) {
+			throw new IllegalArgumentException("페이지 번호는 1 이상이어야 합니다.");
+		}
+		
+		if (searchDto.getSize() < 1 || searchDto.getSize() > 100) {
+			throw new IllegalArgumentException("페이지당 조회 건수는 1건 이상 100건 이하여야 합니다.");
+		}
+		
+		// 2. 현재 페이지의 목록과 전체 건수를 조회한다.
+		return new PageDto<>(
+				externalApiMapper.findExternalApiPage(searchDto),
+				externalApiMapper.countExternalApi(searchDto),
+				searchDto.getPage(),
+				searchDto.getSize()
+		);
+	}
+	
+	/**
+	 * External API 목록 검색조건을 정리하고 검증한다.
+	 *
+	 * @param searchDto External API 검색조건
+	 * @throws IllegalArgumentException 검색조건이 올바르지 않은 경우
+	 */
+	private void validateSearchCondition(ExternalApiSearchDto searchDto) {
+		
 		// 1. API 이름 검색조건을 정리하고 검증한다.
 		String apiName = searchDto.getApiName();
 		
@@ -102,9 +147,6 @@ public class ExternalApiService {
 				&& !"Y".equals(enabled) && !"N".equals(enabled)) {
 			throw new IllegalArgumentException("올바르지 않은 사용 여부 검색조건입니다.");
 		}
-		
-		// 4. 검색조건에 해당하는 External API 목록을 조회한다.
-		return externalApiMapper.findExternalApiList(searchDto);
 	}
 	
 	/**

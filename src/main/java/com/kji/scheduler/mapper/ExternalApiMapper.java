@@ -25,6 +25,22 @@ public interface ExternalApiMapper {
 	List<ExternalApiDto> findExternalApiList(@Param("searchDto") ExternalApiSearchDto searchDto);
 	
 	/**
+	 * 검색조건에 해당하는 External API 목록 중 현재 페이지를 조회한다.
+	 *
+	 * @param searchDto External API 검색조건과 페이징 정보
+	 * @return 현재 페이지의 External API 목록
+	 */
+	List<ExternalApiDto> findExternalApiPage(@Param("searchDto") ExternalApiSearchDto searchDto);
+	
+	/**
+	 * 검색조건에 해당하는 External API 전체 건수를 조회한다.
+	 *
+	 * @param searchDto External API 검색조건
+	 * @return 검색조건에 해당하는 External API 건수
+	 */
+	long countExternalApi(@Param("searchDto") ExternalApiSearchDto searchDto);
+	
+	/**
 	 * External API 식별자를 조건으로 External API 정보를 조회한다.
 	 *
 	 * @param externalApiId 조회 대상 External API 식별자
