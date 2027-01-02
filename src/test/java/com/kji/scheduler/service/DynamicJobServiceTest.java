@@ -2,6 +2,7 @@ package com.kji.scheduler.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -115,6 +116,92 @@ class DynamicJobServiceTest {
 		assertEquals(50, TransformWorkerJob.resolveBatchSize(savedJob.getValue().getJobDataMap()));
 	}
 
+	@Test
+	void savesTrimmedDescriptionWhenAddingJob() throws Exception {
+		CreateJobRequest request = prepareTransformCreate("  가공 대기 데이터 처리  ");
+
+		dynamicJobService.addJob(request);
+
+		ArgumentCaptor<JobDetail> savedJob = ArgumentCaptor.forClass(JobDetail.class);
+		verify(scheduler).scheduleJob(savedJob.capture(), any(Trigger.class));
+		assertEquals("가공 대기 데이터 처리", savedJob.getValue().getDescription());
+	}
+
+	@Test
+	void allowsDescriptionUpTo250Characters() throws Exception {
+		dynamicJobService.addJob(prepareTransformCreate("가".repeat(250)));
+
+		verify(scheduler).scheduleJob(any(JobDetail.class), any(Trigger.class));
+	}
+
+	@Test
+	void rejectsTooLongDescriptionBeforeScheduling() {
+		CreateJobRequest request = prepareTransformCreate("가".repeat(251));
+
+		assertThrows(IllegalArgumentException.class, () -> dynamicJobService.addJob(request));
+
+		verifyNoInteractions(scheduler);
+	}
+
+	@Test
+	void rejectsTooLongDescriptionBeforeChangingJobOrTrigger() throws Exception {
+		UpdateJobRequest request = prepareTransformScheduleUpdate(null);
+		request.setDescription("가".repeat(251));
+
+		assertThrows(IllegalArgumentException.class, () -> dynamicJobService.updateSchedule(request));
+
+		verify(scheduler, never()).addJob(any(JobDetail.class), anyBoolean(), anyBoolean());
+		verify(scheduler, never()).rescheduleJob(any(TriggerKey.class), any(Trigger.class));
+	}
+
+	@Test
+	void changesOnlyDescriptionWhenParametersAreNotSent() throws Exception {
+		UpdateJobRequest request = prepareTransformScheduleUpdate(null);
+		request.setDescription("새 설명");
+
+		JobDetail savedJob = updateAndCaptureJob(request);
+
+		assertEquals("새 설명", savedJob.getDescription());
+		assertEquals("80", savedJob.getJobDataMap().getString("BATCH_SIZE"));
+	}
+
+	@Test
+	void keepsDescriptionWhenItIsNotSent() throws Exception {
+		UpdateJobRequest request = prepareTransformScheduleUpdate(Map.of("BATCH_SIZE", "30"));
+
+		JobDetail savedJob = updateAndCaptureJob(request);
+
+		assertEquals("기존 설명", savedJob.getDescription());
+		assertEquals("30", savedJob.getJobDataMap().getString("BATCH_SIZE"));
+	}
+
+	@Test
+	void clearsDescriptionWhenBlankIsSent() throws Exception {
+		UpdateJobRequest request = prepareTransformScheduleUpdate(null);
+		request.setDescription(" ");
+
+		assertNull(updateAndCaptureJob(request).getDescription());
+	}
+
+	private CreateJobRequest prepareTransformCreate(String description) {
+		CreateJobRequest request = new CreateJobRequest();
+		request.setJobClassName(TransformWorkerJob.class.getName());
+		request.setJobName("transform");
+		request.setDescription(description);
+		request.setScheduleType(ScheduleType.SIMPLE);
+		request.setScheduleExpr("60");
+		doReturn(TransformWorkerJob.class).when(jobClassRegistry).getJobClass(request.getJobClassName());
+		return request;
+	}
+
+	private JobDetail updateAndCaptureJob(UpdateJobRequest request) throws Exception {
+		dynamicJobService.updateSchedule(request);
+
+		ArgumentCaptor<JobDetail> savedJob = ArgumentCaptor.forClass(JobDetail.class);
+		verify(scheduler).addJob(savedJob.capture(), eq(true), eq(true));
+		return savedJob.getValue();
+	}
+
 	private UpdateJobRequest prepareTransformScheduleUpdate(Map<String, Object> params) throws Exception {
 		UpdateJobRequest request = new UpdateJobRequest();
 		request.setJobName("transform");
@@ -129,7 +216,7 @@ class DynamicJobServiceTest {
 				.thenReturn(TriggerBuilder.newTrigger().withIdentity(triggerKey).forJob(jobKey).build());
 		when(scheduler.getJobDetail(jobKey))
 				.thenReturn(JobBuilder.newJob(TransformWorkerJob.class)
-						.withIdentity(jobKey).usingJobData("BATCH_SIZE", "80").build());
+						.withIdentity(jobKey).withDescription("기존 설명").usingJobData("BATCH_SIZE", "80").build());
 		return request;
 	}
 	

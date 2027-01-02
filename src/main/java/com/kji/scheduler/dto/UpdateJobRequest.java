@@ -12,6 +12,7 @@ public class UpdateJobRequest {
 	
     private String jobName;
     private String jobGroup = "default";
+    private String description;  // Job 설명 (최대 250자, null이면 기존 설명 유지)
     private ScheduleType scheduleType;
     private String scheduleExpr;
     private MisfirePolicy misfirePolicy = MisfirePolicy.SMART_POLICY;
